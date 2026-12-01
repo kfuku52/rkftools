@@ -12,7 +12,8 @@ regime_table_collapse2original(
 )
 }
 \arguments{
-\item{regime_table}{A collapsed-tree regime table.}
+\item{regime_table}{A collapsed-tree regime data frame or a matrix with
+a \code{node_name} column, including the output of \code{\link[=get_placeholder_regime]{get_placeholder_regime()}}.}
 
 \item{tree_original}{Original \code{phylo} tree.}
 
@@ -21,7 +22,7 @@ regime_table_collapse2original(
 \item{node_num_mapping}{Mapping returned by \code{\link[=map_node_num]{map_node_num()}}.}
 }
 \value{
-A regime table using original-tree node names.
+A regime table using original-tree node names, in the input format.
 }
 \description{
 A referenced name matching multiple collapsed-tree nodes raises an error

@@ -46,24 +46,28 @@ get_placeholder_leaf = function(tree, original_trait_table) {
 #' @param tree A `phylo` tree.
 #' @param original_trait_table Original numeric trait table. Trait names must
 #'   be unique, non-blank, and distinct from `regime`, `node_name`, and `param`.
-#' @return A placeholder regime table.
+#' @param as_data_frame Return a data frame with numeric trait columns for
+#'   combining with [get_regime_table()] using `rbind()`.
+#' @return A four-row character matrix by default. With `as_data_frame=TRUE`,
+#'   a data frame with the same rows, column names and missing cells.
 #' @export
-get_placeholder_regime = function(tree, original_trait_table) {
+get_placeholder_regime = function(tree, original_trait_table, as_data_frame=FALSE) {
     if (missing(tree) || !inherits(tree, 'phylo')) {
         stop('tree must be an object of class "phylo" in get_placeholder_regime().')
     }
     .validate_numeric_trait_table(original_trait_table, 'original_trait_table')
+    as_data_frame = .normalize_single_logical_arg(as_data_frame, 'as_data_frame')
     params = c('alpha', 'sigma2', 'intercept', 'log_likelihood')
     trait_cols = colnames(original_trait_table)
     if (is.null(trait_cols)) {
         trait_cols = paste0("trait", seq_len(ncol(original_trait_table)))
     }
     .validate_model_trait_names(trait_cols, 'original_trait_table')
-    out = do.call(rbind, lapply(params, function(param) {
-        c(NA, NA, param, rep(NA, ncol(original_trait_table)))
-    }))
-    colnames(out) = c('regime', 'node_name', 'param', trait_cols)
-    return(out)
+    traits = matrix(NA_real_, length(params), length(trait_cols),
+        dimnames=list(NULL, trait_cols))
+    out = data.frame(regime=NA_integer_, node_name=NA_character_, param=params,
+        traits, check.names=FALSE, stringsAsFactors=FALSE)
+    if (as_data_frame) out else as.matrix(out)
 }
 
 

@@ -30,6 +30,10 @@ test_that("l1ou model summaries, regimes, and parameter alignment", {
         logLik=-1
     )
     regime_tbl = get_regime_table(pcm_reg, mode="l1ou")
+    placeholder = get_placeholder_regime(tr_unlabeled, pcm_reg$Y, as_data_frame=TRUE)
+    combined = rbind(placeholder, regime_tbl)
+    expect_identical(tail(combined$regime, nrow(regime_tbl)), regime_tbl$regime)
+    expect_identical(combined$t1, c(rep(NA_real_, 4), regime_tbl$t1))
     regime_tbl_shift_values = regime_tbl[as.character(regime_tbl$param) == "shift_value",,drop=FALSE]
     expect_true(identical(as.character(regime_tbl_shift_values$regime), c("regA", "regB")))
     expect_true(identical(as.numeric(regime_tbl_shift_values$t1), c(0.1, 0.2)))

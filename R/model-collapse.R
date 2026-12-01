@@ -61,19 +61,21 @@ get_deepest_node_num = function(tree, node_nums) {
 #' A referenced name matching multiple collapsed-tree nodes raises an error
 #' listing their node numbers. Missing and unknown names pass through.
 #'
-#' @param regime_table A collapsed-tree regime table.
+#' @param regime_table A collapsed-tree regime data frame or a matrix with
+#'   a `node_name` column, including the output of [get_placeholder_regime()].
 #' @param tree_original Original `phylo` tree.
 #' @param tree_collapsed Collapsed `phylo` tree.
 #' @param node_num_mapping Mapping returned by [map_node_num()].
-#' @return A regime table using original-tree node names.
+#' @return A regime table using original-tree node names, in the input format.
 #' @export
 regime_table_collapse2original = function(regime_table, tree_original, tree_collapsed, node_num_mapping) {
     out_regime_table = regime_table
-    if (is.factor(out_regime_table$node_name)) {
+    labels = if (is.matrix(regime_table)) regime_table[,'node_name'] else regime_table[['node_name']]
+    if (is.factor(labels)) {
         levels(out_regime_table$node_name) = union(levels(out_regime_table$node_name),
             c(tree_original$tip.label, tree_original$node.label))
     }
-    original_names = as.character(regime_table[['node_name']])
+    original_names = as.character(labels)
     node_names_collapsed = unique(stats::na.omit(original_names))
     for (node_name_collapsed in node_names_collapsed) {
         node_num_collapsed = get_node_num_by_name(tree_collapsed, node_name_collapsed)

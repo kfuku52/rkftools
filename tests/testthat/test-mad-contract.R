@@ -64,3 +64,24 @@ test_that("MAD scores and proportions survive changes of branch-length units", {
     expect_error(get_rooted_newick(tree, 1, c(-0.5, 0, 1)), "rho")
     expect_error(MAD("(A:1,B:3);"), "at least three tips")
 })
+
+test_that("every MAD branch score agrees with the root-to-tip distance imbalance", {
+    tree <- ape::read.tree(text="((A:1,(B:3,C:4,D:5):2):3,E:2,(F:2,G:1):1);")
+    # Internal node numbers need not increase along a path away from the root.
+    ids <- seq_len(max(tree$edge))
+    internal <- ids[ids > get_root_num(tree)]
+    ids[internal] <- rev(internal)
+    tree$edge[] <- ids[tree$edge]
+    result <- MAD(tree, "custom")
+    tree <- result[[3]]
+    tips <- seq_along(tree$tip.label)
+    distances <- ape::dist.nodes(tree)
+    pair_lengths <- as.dist(distances[tips,tips])
+    expected <- vapply(seq_len(nrow(tree$edge)), function(edge) {
+        offset <- tree$edge.length[edge] * result[[7]][edge]
+        depth <- pmin(distances[tips,tree$edge[edge,1]] + offset,
+            distances[tips,tree$edge[edge,2]] + (tree$edge.length[edge] - offset))
+        sqrt(mean((stats::dist(depth) / pair_lengths)^2))
+    }, numeric(1))
+    expect_equal(result[[5]], expected)
+})

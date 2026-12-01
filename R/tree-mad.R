@@ -79,59 +79,19 @@ get_rooted_newick = function(t, madr, rho) {
 }
 
 
-.calc_mad_branch_stats = function(br, t, dis, sdis, disbr, nodeids, otuids, npairs, nbranch) {
-    dij = t$edge.length[br]
-    if (dij == 0) {
-        return(c(rho=NA_real_, bad=NA_real_))
+# Each column identifies the common ancestor of the column node and each
+# representative tip. Store parent-before-child ranks so the deeper of two
+# ancestors on one path always has the larger rank.
+.mad_ancestor_ranks = function(index, representatives) {
+    tip_rows = match(seq_len(index$num_tip), representatives, nomatch=0L)
+    below = .node_tip_cache(index, tip_rows)
+    ranks = matrix(1L, nrow=length(representatives), ncol=index$max_node)
+    for (rank in seq_along(index$preorder)[-1L]) {
+        node = index$preorder[[rank]]
+        ranks[,node] = ranks[,index$parent[[node]]]
+        ranks[below[[node]],node] = rank
     }
-
-    rbca = numeric(npairs)
-    i = t$edge[br,1]
-    j = t$edge[br,2]
-    sp = dis[otuids,i] < dis[otuids,j]
-    if (!any(sp) || all(sp)) return(c(rho=NA_real_, bad=NA_real_))
-    dbc = matrix(sdis[sp,!sp], nrow=sum(sp), ncol=sum(!sp))
-    dbi = matrix(dis[otuids[sp],i], nrow=sum(sp), ncol=sum(!sp))
-    # The common distance scale cancels in normalized inverse-square weights.
-    weights = (min(dbc) / dbc)^2
-    rho_br = sum((dbc / 2 - dbi) * (weights / sum(weights))) / dij
-    rho_br = min(max(0, rho_br), 1)
-
-    dab = dbi + (dij * rho_br)
-    ndab = length(dab)
-    rbca[seq_len(ndab)] = as.vector(2 * (dab / dbc) - 1)
-
-    bcsp = rbind(sp, !sp)
-    ij = c(i, j)
-    counter = ndab
-    i2p = matrix(FALSE, nrow=nbranch + 1, ncol=length(t$tip.label))
-    for (w in c(1, 2)) {
-        if (sum(bcsp[w,]) >= 2) {
-            disbrw = disbr[,ij[w]]
-            pairids = otuids[bcsp[w,]]
-            for (z in pairids) {
-                i2p[,z] = (disbr[z,] + disbrw == disbrw[z])
-            }
-            for (z_idx in seq_len(length(pairids) - 1)) {
-                p1 = pairids[z_idx]
-                disp1 = dis[p1,]
-                pan = nodeids[i2p[,p1]]
-                for (y_idx in (z_idx + 1):length(pairids)) {
-                    p2 = pairids[y_idx]
-                    pan1 = pan[i2p[pan,p2]]
-                    an = pan1[which.max(disbrw[pan1])]
-                    counter = counter + 1
-                    rbca[counter] = 2 * (disp1[an] / disp1[p2]) - 1
-                }
-            }
-        }
-    }
-    if (counter != npairs) {
-        stop("Unexpected number of pairs.")
-    }
-
-    bad_br = sqrt(mean(rbca^2))
-    c(rho=rho_br, bad=bad_br)
+    ranks
 }
 
 
@@ -176,6 +136,7 @@ get_rooted_newick = function(t, madr, rho) {
 .compute_mad_scores = function(t, ncpu) {
     nbranch = nrow(t$edge)
     dis = ape::dist.nodes(t)
+    dimnames(dis) = NULL
     tip_ids = seq_along(t$tip.label)
     # Zero-distance tips contribute one representative to the MAD objective,
     # as in the historical collapsed calculation. Keep the ORIGINAL topology
@@ -193,17 +154,43 @@ get_rooted_newick = function(t, madr, rho) {
     if (notu < 2L) {
         stop('MAD requires at least two tips with positive pairwise distances.')
     }
-    sdis = dis[otuids,otuids,drop=FALSE]
-    t2 = t
-    t2$edge.length = rep(1, nbranch)
-    disbr = ape::dist.nodes(t2)
-    nodeids = seq_len(nbranch + 1)
-    npairs = choose(notu, 2)
-
-    # Socket workers may receive a source checkout without an installed namespace.
-    score_branch = .calc_mad_branch_stats
+    dis = dis[otuids,,drop=FALSE]
+    sdis = dis[,otuids,drop=FALSE]
+    index = .build_phy_index(t)
+    ranks = .mad_ancestor_ranks(index, otuids)
+    within_side = function(rows, endpoint) {
+        n = length(rows)
+        if (n < 2L) return(numeric())
+        endpoint_rank = ranks[rows,endpoint]
+        # Group pairs by first tip to preserve their order in the mean and
+        # limit temporary ancestor lookups to one row at a time.
+        unlist(lapply(seq_len(n - 1L), function(k) {
+            rest = seq.int(k + 1L, n)
+            a = rows[[k]]
+            b = rows[rest]
+            # The junction of the paths between both tips and their endpoint
+            # is the deepest of their three pairwise common ancestors.
+            rank = pmax.int(ranks[a,otuids[b]], endpoint_rank[k], endpoint_rank[rest])
+            2 * (dis[a,index$preorder[rank]] / sdis[a,b]) - 1
+        }), use.names=FALSE)
+    }
     calc_branch_stats = function(br) {
-        score_branch(br, t, dis, sdis, disbr, nodeids, otuids, npairs, nbranch)
+        dij = t$edge.length[br]
+        i = t$edge[br,1]
+        j = t$edge[br,2]
+        sp = dis[,i] < dis[,j]
+        if (dij == 0 || !any(sp) || all(sp)) return(c(rho=NA_real_, bad=NA_real_))
+
+        dbc = sdis[sp,!sp,drop=FALSE]
+        dbi = dis[sp,i]
+        # The common distance scale cancels in normalized inverse-square weights.
+        weights = (min(dbc) / dbc)^2
+        rho = sum((dbc / 2 - dbi) * (weights / sum(weights))) / dij
+        rho = min(max(0, rho), 1)
+        across = 2 * ((dbi + dij * rho) / dbc) - 1
+
+        deviations = c(across, within_side(which(sp), i), within_side(which(!sp), j))
+        c(rho=rho, bad=sqrt(mean(deviations^2)))
     }
     branch_ids = seq_len(nbranch)
     if (ncpu == 1L) {

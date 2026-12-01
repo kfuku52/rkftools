@@ -1,3 +1,11 @@
+# rkftools 0.1.22
+
+- Restore regime labels from legacy placeholder matrices. Use
+  `get_placeholder_regime(..., as_data_frame=TRUE)` to combine placeholders
+  with fitted regime tables while keeping trait columns numeric.
+- Reuse common ancestors across candidate root edges in serial and parallel
+  MAD scoring.
+
 # rkftools 0.1.21
 
 - Preserve unary nodes outside collapsed clades and map original nodes through

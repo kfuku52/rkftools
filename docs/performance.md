@@ -1,5 +1,32 @@
 # Performance
 
+## MAD scoring in 0.1.22
+
+Against 0.1.21 (`42396f9`), all seven elements returned by `"custom"` were
+identical on these trees, including every edge score and root proportion.
+The times below are medians of three calls after one warm-up on an Apple
+M2 Max with R 4.4.3, ape 5.8-1 and phytools 2.5-2.
+
+| Tree | Workers | 0.1.21 | 0.1.22 |
+| --- | ---: | ---: | ---: |
+| Random, 96 tips | 1 | 1.695 s | 0.104 s |
+| Comb, 96 tips | 1 | 1.802 s | 0.109 s |
+| Random, 256 tips | 1 | 28.348 s | 1.335 s |
+| Random, 256 tips | 4 | 16.326 s | 0.445 s |
+
+For each size `n`, use `set.seed(20260831L + n)` followed by `ape::rtree(n)`.
+For the comb, use `ape::stree(n, type="left")` and assign
+`runif(nrow(tree$edge))` as its branch lengths. Time `MAD(tree, "custom")` or
+`MAD_parallel(tree, "custom", ncpu=4L)` with `system.time()` on the same tree.
+Peak process RSS (`/usr/bin/time -l`, including package loading) for the serial
+256-tip case was 575 MiB before and 539 MiB after.
+
+The scorer looks up common ancestors in a shared table. It still visits every
+representative tip pair for each scored edge, processing same-side pairs one
+tip at a time to bound temporary allocations.
+
+## Tree operations in 0.1.11
+
 Measurements below compare commit `81d94e5` (0.1.10) with the 0.1.11 changes on
 the same macOS arm64 / R 4.4.3 environment, using ape 5.8-1 and phytools 2.5-2.
 Each case uses deterministic inputs, one untimed warm-up, and three measured

@@ -4,16 +4,20 @@
 \alias{get_placeholder_regime}
 \title{Build a placeholder regime table}
 \usage{
-get_placeholder_regime(tree, original_trait_table)
+get_placeholder_regime(tree, original_trait_table, as_data_frame = FALSE)
 }
 \arguments{
 \item{tree}{A \code{phylo} tree.}
 
 \item{original_trait_table}{Original numeric trait table. Trait names must
 be unique, non-blank, and distinct from \code{regime}, \code{node_name}, and \code{param}.}
+
+\item{as_data_frame}{Return a data frame with numeric trait columns for
+combining with \code{\link[=get_regime_table]{get_regime_table()}} using \code{rbind()}.}
 }
 \value{
-A placeholder regime table.
+A four-row character matrix by default. With \code{as_data_frame=TRUE},
+a data frame with the same rows, column names and missing cells.
 }
 \description{
 Build a placeholder regime table

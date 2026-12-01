@@ -182,6 +182,13 @@ tree. Missing and unknown names pass through. Among original nodes mapped
 to a single collapsed node, it selects the one with the most descendant
 tips, using mapping order to break ties.
 
+`get_placeholder_regime()` returns a character matrix by default.
+`regime_table_collapse2original()` accepts this matrix directly and
+preserves its format. To append placeholder rows to a fitted regime table
+with matching traits, use
+`rbind(fitted_regimes, get_placeholder_regime(tree, traits, as_data_frame=TRUE))`.
+The trait columns stay numeric.
+
 MAD takes a Newick string (not a filename) or a `phylo` object. It requires
 at least three tips, complete finite branch lengths and at least one positive branch. Negative
 lengths are converted to zero with a warning; an all-zero tree is rejected.

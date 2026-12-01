@@ -64,6 +64,31 @@ test_that("restoring factor labels preserves original names and empty schemas", 
     expect_equal(nrow(empty), 0L)
 })
 
+test_that("regime placeholders restore from matrices and combine as numeric data frames", {
+    original <- ape::read.tree(text="((A:1,B:1)AB:1,C:2)R;")
+    collapsed <- ape::read.tree(text="(5:2,C:2)R;")
+    mapping <- map_node_num(original, collapsed, list("5"=c("A", "B")))
+    traits <- matrix(1:4, 2, dimnames=list(collapsed$tip.label, c("trait one", "x/y")))
+    legacy <- get_placeholder_regime(collapsed, traits)
+    expected <- matrix(NA_character_, 4, 5,
+        dimnames=list(NULL, c("regime", "node_name", "param", colnames(traits))))
+    expected[,"param"] <- c("alpha", "sigma2", "intercept", "log_likelihood")
+    expect_identical(legacy, expected)
+    restore <- function(x) regime_table_collapse2original(x, original, collapsed, mapping)
+    expect_identical(restore(legacy), legacy)
+    legacy[1:2,"node_name"] <- c("5", "unknown")
+    expected[1:2,"node_name"] <- c("AB", "unknown")
+    expect_identical(restore(legacy), expected)
+    expect_identical(restore(legacy[FALSE,,drop=FALSE]), legacy[FALSE,,drop=FALSE])
+
+    typed <- get_placeholder_regime(collapsed, traits, as_data_frame=TRUE)
+    expect_identical(names(typed), colnames(legacy))
+    expect_identical(restore(typed), typed)
+    expect_identical(as.matrix(typed), get_placeholder_regime(collapsed, traits))
+    expect_true(all(vapply(typed[colnames(traits)], is.double, logical(1))))
+    expect_error(get_placeholder_regime(collapsed, traits, as_data_frame=NA), "as_data_frame")
+})
+
 test_that("collapsing a unary clade removes only the selected chain", {
     original <- ape::read.tree(text="((((A:1)U:2)W:3,B:6)V:1,(C:2,D:3)X:4)R;")
     traits <- data.frame(v=rep(1,4), row.names=original$tip.label)

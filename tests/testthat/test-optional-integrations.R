@@ -12,6 +12,9 @@ test_that("real PhylogeneticEM fits satisfy every adapter contract", {
         expected_shifts <- if (name == "one_shift") 1L else 0L
         expect_equal(tree_table$num_shift, expected_shifts)
         regimes <- get_regime_table(model, "PhylogeneticEM")
+        placeholder <- get_placeholder_regime(model$phylo, t(model$Y_data), as_data_frame=TRUE)
+        expect_identical(rbind(regimes, placeholder)[seq_len(nrow(regimes)),], regimes)
+        expect_true(all(vapply(rbind(placeholder, regimes)[traits], is.numeric, logical(1))))
         expect_equal(sum(regimes$param == "shift_value"), expected_shifts)
         expect_true(all(vapply(regimes[traits], is.numeric, logical(1))))
         expect_equal(as.numeric(regimes[regimes$param == "alpha",traits]),
