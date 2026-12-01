@@ -103,3 +103,9 @@ test_that("clade collapse, node mapping, and trait similarity", {
         "numeric or logical trait columns"
     )
 })
+
+test_that("a single tip below a unary node is not a pairwise similarity result", {
+    tree <- ape::read.tree(text="(((A:1)U:1,B:2)V:1,C:3);")
+    traits <- data.frame(x=c(1,0,1), y=c(0,1,0), row.names=tree$tip.label)
+    expect_length(get_high_similarity_clades(tree, traits, "pearson", 0.9), 0L)
+})

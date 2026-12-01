@@ -1,3 +1,17 @@
+# rkftools 0.1.21
+
+- Preserve unary nodes outside collapsed clades and map original nodes through
+  unary chains and complete-tree collapses. Warn when the representative tip
+  affects the retained branch length.
+- Use original row labels for every regime-table replacement and report
+  ambiguous labels with their candidate node numbers. Preserve factor labels
+  and empty leaf-table schemas during restoration.
+- Share MAD scoring across serial and parallel execution, stabilize scoring
+  across branch-length scales, and preserve tip names during rerooting.
+- Consolidate tree, species, trait and model-table helpers. Reject inconsistent
+  branch-table references and exclude single-tip clades from pairwise trait
+  comparisons.
+
 # rkftools 0.1.20
 
 - Add `plot_root_position_species_overlap()` and a bundled example gene tree.

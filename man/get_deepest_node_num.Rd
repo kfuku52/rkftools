@@ -2,7 +2,7 @@
 % Please edit documentation in R/model-collapse.R
 \name{get_deepest_node_num}
 \alias{get_deepest_node_num}
-\title{Select the deepest candidate node}
+\title{Select the candidate node with the most descendant tips}
 \usage{
 get_deepest_node_num(tree, node_nums)
 }
@@ -12,8 +12,17 @@ get_deepest_node_num(tree, node_nums)
 \item{node_nums}{Candidate integer node numbers.}
 }
 \value{
-A single integer node number or \code{NA}.
+The first candidate with the largest count, or \code{NA_integer_} if
+there are no valid candidates.
 }
 \description{
-Select the deepest candidate node
+Depth is the descendant-tip count from \code{\link[ape:node.depth]{ape::node.depth()}}, with a count
+of one for each tip. Branch lengths do not enter the calculation.
+Ties are resolved by the order of \code{node_nums}. Missing and out-of-range
+candidates are ignored.
+}
+\examples{
+tree <- ape::read.tree(text = "((A,B)AB,(C,D)CD)R;")
+candidates <- get_node_num_by_name(tree, c("CD", "AB", "A"))
+get_node_name_by_num(tree, get_deepest_node_num(tree, candidates)) # "CD"
 }

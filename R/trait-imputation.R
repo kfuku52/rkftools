@@ -72,15 +72,19 @@ phylogenetic_imputation = function(tree, trait_table, verbose=FALSE) {
     }
     .validate_phylo_input(tree, context='tree', unique_tips=TRUE, finite_lengths=TRUE)
     if (anyDuplicated(rownames(trait_table))) stop('trait_table must have unique row names.')
+    traits = colnames(trait_table)
+    if (!is.null(traits) && (anyNA(traits) || any(trimws(traits) == '') || anyDuplicated(traits))) {
+        stop('trait_table must have unique, non-empty trait names.')
+    }
     trait_table = as.data.frame(trait_table, check.names=FALSE)
     if ('species' %in% colnames(trait_table)) {
         stop('Trait name \"species\" is reserved for tip labels by Rphylopars.')
     }
     trait_table2 = data.frame(species=rownames(trait_table), trait_table, check.names=FALSE)
     trait_table2 = sort_exp(trait_table2, tree, col='species')
-    num_missing = sum(is.na(trait_table2[setdiff(colnames(trait_table2), 'species')]))
-    num_all = nrow(trait_table2) * (ncol(trait_table2) - 1L)
     if (verbose) {
+        num_missing = sum(is.na(trait_table2[-1L]))
+        num_all = nrow(trait_table2) * (ncol(trait_table2) - 1L)
         message('Phylogenetic imputation with phylopars: ', num_missing, '/',
             num_all, ' traits will be imputed.')
     }

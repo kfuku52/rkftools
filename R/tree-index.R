@@ -139,14 +139,9 @@
 
 .get_node_component_signatures = function(
     phy,
-    node_num,
-    include_complement=FALSE,
-    tip_sets=NULL
+    node_num, children,
+    include_complement, tip_sets
 ) {
-    if (is.null(tip_sets)) {
-        tip_sets = .get_node_tip_sets(phy)
-    }
-    children = get_children_num(phy, node_num)
     component_sets = tip_sets[as.character(children)]
     if (include_complement) {
         component_sets = c(
@@ -155,18 +150,4 @@
         )
     }
     sort(unname(vapply(component_sets, .encode_tip_signature, character(1))))
-}
-
-
-.get_node_depths_from_root = function(tree) {
-    index = .build_phy_index(tree, context='tree')
-    depths = rep(NA_integer_, index[['max_node']])
-    depths[index[['root']]] = 0L
-    for (node_num in index[['preorder']]) {
-        children = index[['children']][[node_num]]
-        if (length(children)) {
-            depths[children] = depths[[node_num]] + 1L
-        }
-    }
-    depths
 }

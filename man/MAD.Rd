@@ -7,7 +7,7 @@
 MAD(unrooted_newick, output_mode)
 }
 \arguments{
-\item{unrooted_newick}{A Newick string or \code{phylo} tree.}
+\item{unrooted_newick}{A Newick string or \code{phylo} tree with at least three tips.}
 
 \item{output_mode}{One of \code{"newick"}, \code{"stats"}, \code{"full"}, or \code{"custom"}.
 If omitted or \code{NULL}, uses \code{"newick"}.}

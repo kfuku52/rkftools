@@ -51,6 +51,13 @@ test_that("restored model species counts match species-only and gene labels", {
             restored <- tree_table_collapse2original(summary, tree, parser, sep)
             expect_equal(summary$num_species, 3L)
             expect_identical(restored, summary)
+            placeholder <- get_placeholder_tree(tree, matrix(1, 4, 1), parser, sep)
+            expect_equal(placeholder$num_species, summary$num_species)
         }
     }
+})
+
+test_that("leaf species extraction requires a nonblank gene suffix", {
+    expect_warning(result <- leaf2species(c("A_B__", "A_B_ ", "A_B_gene")), "species-bearing")
+    expect_identical(result, c(NA_character_, NA_character_, "A B"))
 })

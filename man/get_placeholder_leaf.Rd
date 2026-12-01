@@ -14,7 +14,7 @@ trait names must be unique, non-blank, and distinct from \code{regime},
 \code{node_name}, and \code{param}.}
 }
 \value{
-A long-format placeholder leaf table.
+A long-format placeholder leaf table in tree-tip order for each parameter.
 }
 \description{
 Build a placeholder leaf table

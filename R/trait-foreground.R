@@ -11,10 +11,11 @@
 #' @export
 count_foreground_lineage = function(tree, trait) {
     num_fg_lineage = list()
-    .validate_phylo_input(tree, context='tree', unique_tips=TRUE)
+    index = .validate_phylo_input(tree, context='tree', unique_tips=TRUE)
     if (!("species" %in% colnames(trait))) {
         stop('trait must contain a "species" column.')
     }
+    if (anyDuplicated(colnames(trait))) stop('trait must have unique column names.')
     trait_cols = setdiff(colnames(trait), "species")
     if (!length(trait_cols)) {
         stop('trait must contain at least one foreground trait column.')
@@ -29,7 +30,7 @@ count_foreground_lineage = function(tree, trait) {
             paste(unique(species_names[duplicated(species_names)]), collapse=', ')
         )
     }
-    unknown_species = setdiff(stats::na.omit(species_names), tree[['tip.label']])
+    unknown_species = setdiff(species_names, tree[['tip.label']])
     if (length(unknown_species)) {
         stop(
             'trait$species contains names not present in tree tip labels: ',
@@ -43,13 +44,14 @@ count_foreground_lineage = function(tree, trait) {
             paste(missing_species, collapse=', ')
         )
     }
-    index = .build_phy_index(tree, context='tree')
     node_nums = seq_len(index[['max_node']])
     num_tip = index[['num_tip']]
     children_by_parent = index[['children']]
     parent_by_child = index[['parent']]
     root_num = index[['root']]
     traversal_order = index[['preorder']]
+    nonroot_nodes = node_nums[-root_num]
+    nonroot_parents = parent_by_child[nonroot_nodes]
     for (trait_col in trait_cols) {
         trait_values = trait[[trait_col]]
         if (is.factor(trait_values)) {
@@ -91,11 +93,6 @@ count_foreground_lineage = function(tree, trait) {
         }
         is_fg_stem = logical(length(node_nums))
         is_fg_stem[[root_num]] = is_fg_only_clade[[root_num]]
-        nonroot_nodes = setdiff(node_nums, root_num)
-        nonroot_parents = unname(parent_by_child[nonroot_nodes])
-        if (anyNA(nonroot_parents)) {
-            stop('Invalid tree topology in count_foreground_lineage().')
-        }
         is_fg_stem[nonroot_nodes] = is_fg_only_clade[nonroot_nodes] &
             !is_fg_only_clade[nonroot_parents]
         num_fg_lineage[[trait_col]] = sum(is_fg_stem)

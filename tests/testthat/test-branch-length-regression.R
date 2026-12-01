@@ -53,3 +53,10 @@ test_that("short-edge contraction preserves individual unary edges", {
     expect_equal(sort(result$edge.length, na.last=TRUE), c(-2, 3, 6, 7, NA_real_))
     expect_true(all(result$node.label == "duplicate"))
 })
+
+test_that("the maximum allowed ultrametric adjustment is inclusive", {
+    tree <- ape::read.tree(text="(A:1,B:3,C:4);")
+    tree$root.edge <- 0
+    expect_equal(force_ultrametric(tree, 1/3)$edge.length, c(4,4,4))
+    expect_error(force_ultrametric(tree, 0.3), "exceeded")
+})

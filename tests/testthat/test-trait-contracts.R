@@ -37,6 +37,9 @@ test_that("PhylogeneticEM adapters preserve trait names, types, and species coun
     expect_equal(out$b, c(20, 0.2, 2, 4))
     expect_equal(out$node_name[[1]], fill_node_labels(tree)$node.label[[2]])
     expect_equal(get_tree_table(model, "PhylogeneticEM")$num_species, 3)
+    rownames(pp$variance) <- NULL
+    expect_error(get_regime_table(model, "PhylogeneticEM"), "matrix names must match")
+    rownames(pp$variance) <- rev(traits)
     pp$shifts <- list(edges=integer(0), values=matrix(numeric(0), 2, 0))
     pp$selection.strength <- matrix(0.5, 1, 1)
     empty <- get_regime_table(model, "PhylogeneticEM")
@@ -56,4 +59,16 @@ test_that("model and placeholder tables reject ambiguous trait names", {
         expect_error(get_placeholder_leaf(tree, y), "trait names")
         expect_error(get_placeholder_regime(tree, y), "trait names")
     }
+})
+
+test_that("unnamed placeholder traits align across regime and leaf tables", {
+    tree <- fixture_trait_tree()
+    values <- matrix(1:6, 3, dimnames=list(tree$tip.label, NULL))
+    input <- rbind(values[3:1,,drop=FALSE], outside=c(90L, 91L))
+    leaf <- get_placeholder_leaf(tree, input)
+    expect_identical(leaf$node_name[leaf$param == "Y"], tree$tip.label)
+    expect_identical(names(leaf), colnames(get_placeholder_regime(tree, values)))
+    expect_identical(leaf$trait1[leaf$param == "Y"], 1:3)
+    colnames(values) <- c("x", "x")
+    expect_error(phylogenetic_imputation(tree, values), "unique, non-empty trait names")
 })

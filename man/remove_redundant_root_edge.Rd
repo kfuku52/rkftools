@@ -2,7 +2,7 @@
 % Please edit documentation in R/tree-transform.R
 \name{remove_redundant_root_edge}
 \alias{remove_redundant_root_edge}
-\title{Collapse redundant singleton root edges}
+\title{Collapse single-child nodes throughout a tree}
 \usage{
 remove_redundant_root_edge(phy)
 }
@@ -13,5 +13,15 @@ remove_redundant_root_edge(phy)
 A \code{phylo} tree with singleton nodes collapsed where applicable.
 }
 \description{
-Collapse redundant singleton root edges
+For trees with multiple tips, \code{\link[ape:collapse.singles]{ape::collapse.singles()}} joins the two
+edges at each internal single-child node and sums their lengths when
+present. When the root has one child, the lengths along the chain above
+the first branching node are recorded in \code{root.edge}. A one-tip tree
+is returned as supplied.
+}
+\examples{
+tree <- ape::read.tree(text = "((A:1)U:2,B:3)R;")
+joined <- remove_redundant_root_edge(tree)
+joined$node.label # "R"
+joined$edge.length[joined$edge[, 2] == match("A", joined$tip.label)] # 3
 }

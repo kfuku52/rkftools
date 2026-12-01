@@ -24,5 +24,6 @@ regime_table_collapse2original(
 A regime table using original-tree node names.
 }
 \description{
-Restore original node names in a regime table
+A referenced name matching multiple collapsed-tree nodes raises an error
+listing their node numbers. Missing and unknown names pass through.
 }

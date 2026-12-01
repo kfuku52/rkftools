@@ -28,8 +28,17 @@ get_high_similarity_clades(
 \item{num_test}{Optional maximum number of processed nodes; zero is unlimited.}
 }
 \value{
-Integer node numbers whose clades meet the threshold.
+Node numbers whose clades meet the threshold, or \code{NULL} if none qualify.
 }
 \description{
-Pairwise similarities are cached across nested clades.
+The search starts at the root's children. It tests clades with at least
+two tips and accepts a clade when every pair has a defined similarity
+at or above the threshold. Descendants of an accepted clade are skipped.
+The root itself is excluded.
+}
+\examples{
+tree <- ape::read.tree(text = "((A,B)AB,(C,D)CD)R;")
+traits <- data.frame(x = rep(1, 4), y = rep(2, 4), row.names = tree$tip.label)
+nodes <- get_high_similarity_clades(tree, traits, "pearson", 0.9)
+get_node_name_by_num(tree, nodes) # "AB" and "CD"
 }

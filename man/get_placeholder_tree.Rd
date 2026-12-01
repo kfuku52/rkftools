@@ -4,12 +4,22 @@
 \alias{get_placeholder_tree}
 \title{Build a placeholder tree-level model summary}
 \usage{
-get_placeholder_tree(tree, original_trait_table)
+get_placeholder_tree(
+  tree,
+  original_trait_table,
+  species_parser = "legacy",
+  sep = "_"
+)
 }
 \arguments{
 \item{tree}{A \code{phylo} tree.}
 
 \item{original_trait_table}{Original numeric trait table.}
+
+\item{species_parser}{Species-label convention. Species-only labels are
+accepted; labels without a genus/species pair are counted verbatim.}
+
+\item{sep}{Literal separator in leaf labels.}
 }
 \value{
 A one-row placeholder model summary.

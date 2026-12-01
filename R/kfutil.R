@@ -189,48 +189,18 @@ get_parsed_args = function(args, print=FALSE) {
     get(fun_name, envir=asNamespace(pkg_name), mode="function")
 }
 
-.resolve_parallel_cores = function(requested=NULL, max_tasks=Inf, auto_when_missing=FALSE) {
-    detected_cores = suppressWarnings(as.integer(parallel::detectCores(logical=FALSE)))
-    if (is.na(detected_cores) || detected_cores < 1) {
-        detected_cores = 1L
-    }
-    auto_cores = if (detected_cores < 2) 1L else min(detected_cores - 1L, 8L)
-
-    has_requested = !(is.null(requested) || length(requested) == 0)
-    requested_cores = suppressWarnings(as.integer(requested))
-    if (!length(requested_cores)) {
-        requested_cores = NA_integer_
+.resolve_parallel_cores = function(requested, max_tasks) {
+    if (is.null(requested) && max_tasks < 256L) return(1L)
+    if (is.null(requested)) {
+        detected = parallel::detectCores(logical=FALSE)
+        num_parallel = if (is.na(detected)) 1L else max(1L, min(detected - 1L, 8L))
     } else {
-        requested_cores = requested_cores[[1]]
+        num_parallel = suppressWarnings(as.integer(requested)[1L])
+        if (is.na(num_parallel) || num_parallel < 1L) num_parallel = 1L
     }
-    if (!has_requested && auto_when_missing) {
-        num_parallel = auto_cores
-    } else if (!has_requested || is.na(requested_cores) || requested_cores < 1) {
-        num_parallel = 1L
-    } else {
-        num_parallel = requested_cores
-    }
-
-    option_cap = suppressWarnings(as.integer(getOption("rkftools.max_cores", NA)))
-    if (!length(option_cap)) {
-        option_cap = NA_integer_
-    } else {
-        option_cap = option_cap[[1]]
-    }
-    if (!is.na(option_cap) && option_cap >= 1) {
-        num_parallel = min(num_parallel, option_cap)
-    }
-
-    task_cap = suppressWarnings(as.integer(max_tasks))
-    if (!length(task_cap)) {
-        task_cap = NA_integer_
-    } else {
-        task_cap = task_cap[[1]]
-    }
-    if (!is.na(task_cap) && task_cap >= 1) {
-        num_parallel = min(num_parallel, task_cap)
-    }
-
+    num_parallel = min(num_parallel, max_tasks)
+    option_cap = suppressWarnings(as.integer(getOption("rkftools.max_cores"))[1L])
+    if (!is.na(option_cap) && option_cap >= 1L) num_parallel = min(num_parallel, option_cap)
     check_limit_cores = Sys.getenv("_R_CHECK_LIMIT_CORES_", unset="")
     is_check_limited = nzchar(check_limit_cores) &&
         !(tolower(check_limit_cores) %in% c("0", "false", "no"))
@@ -238,9 +208,6 @@ get_parsed_args = function(args, print=FALSE) {
         num_parallel = min(num_parallel, 2L)
     }
 
-    if (is.na(num_parallel) || num_parallel < 1) {
-        num_parallel = 1L
-    }
     as.integer(num_parallel)
 }
 

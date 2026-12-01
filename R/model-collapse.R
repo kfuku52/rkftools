@@ -18,11 +18,21 @@ tree_table_collapse2original = function(tree_table, tree_original, species_parse
 }
 
 
-#' Select the deepest candidate node
+#' Select the candidate node with the most descendant tips
+#'
+#' Depth is the descendant-tip count from [ape::node.depth()], with a count
+#' of one for each tip. Branch lengths do not enter the calculation.
+#' Ties are resolved by the order of `node_nums`. Missing and out-of-range
+#' candidates are ignored.
 #'
 #' @param tree A `phylo` tree.
 #' @param node_nums Candidate integer node numbers.
-#' @return A single integer node number or `NA`.
+#' @return The first candidate with the largest count, or `NA_integer_` if
+#'   there are no valid candidates.
+#' @examples
+#' tree <- ape::read.tree(text = "((A,B)AB,(C,D)CD)R;")
+#' candidates <- get_node_num_by_name(tree, c("CD", "AB", "A"))
+#' get_node_name_by_num(tree, get_deepest_node_num(tree, candidates)) # "CD"
 #' @export
 get_deepest_node_num = function(tree, node_nums) {
     if (!length(node_nums)) {
@@ -48,6 +58,9 @@ get_deepest_node_num = function(tree, node_nums) {
 
 #' Restore original node names in a regime table
 #'
+#' A referenced name matching multiple collapsed-tree nodes raises an error
+#' listing their node numbers. Missing and unknown names pass through.
+#'
 #' @param regime_table A collapsed-tree regime table.
 #' @param tree_original Original `phylo` tree.
 #' @param tree_collapsed Collapsed `phylo` tree.
@@ -56,27 +69,25 @@ get_deepest_node_num = function(tree, node_nums) {
 #' @export
 regime_table_collapse2original = function(regime_table, tree_original, tree_collapsed, node_num_mapping) {
     out_regime_table = regime_table
+    if (is.factor(out_regime_table$node_name)) {
+        levels(out_regime_table$node_name) = union(levels(out_regime_table$node_name),
+            c(tree_original$tip.label, tree_original$node.label))
+    }
     original_names = as.character(regime_table[['node_name']])
     node_names_collapsed = unique(stats::na.omit(original_names))
     for (node_name_collapsed in node_names_collapsed) {
-        if (node_name_collapsed %in% c(tree_collapsed$tip.label, tree_collapsed$node.label)) {
-            node_num_collapsed = get_node_num_by_name(tree_collapsed, node_name_collapsed)
-            if (length(node_num_collapsed) != 1) {
-                next
-            }
-            node_num_originals = node_num_mapping[(node_num_mapping['tree_collapsed']==node_num_collapsed),'tree_original']
-            node_num_original = get_deepest_node_num(tree_original, node_num_originals)
-            if (is.na(node_num_original)) {
-                next
-            }
-            node_name_original = get_node_name_by_num(tree_original, node_num_original)
-            if (length(node_name_original) != 1) {
-                next
-            }
-            is_target = (original_names == node_name_collapsed)
-            is_target[is.na(is_target)] = FALSE
-            out_regime_table[is_target,'node_name'] = as.character(node_name_original)
+        node_num_collapsed = get_node_num_by_name(tree_collapsed, node_name_collapsed)
+        if (!length(node_num_collapsed)) next
+        if (length(node_num_collapsed) > 1L) {
+            stop('Ambiguous collapsed-tree node label "', node_name_collapsed,
+                '" matches node numbers ', paste(node_num_collapsed, collapse=', '), '.', call.=FALSE)
         }
+        node_num_originals = node_num_mapping$tree_original[node_num_mapping$tree_collapsed == node_num_collapsed]
+        node_num_original = get_deepest_node_num(tree_original, node_num_originals)
+        if (is.na(node_num_original)) next
+        node_name_original = get_node_name_by_num(tree_original, node_num_original)
+        if (length(node_name_original) != 1L) next
+        out_regime_table[which(original_names == node_name_collapsed),'node_name'] = as.character(node_name_original)
     }
     rownames(out_regime_table) = NULL
     return(out_regime_table)
@@ -92,38 +103,28 @@ regime_table_collapse2original = function(regime_table, tree_original, tree_coll
 #' @return A leaf table expanded to original tips.
 #' @export
 leaf_table_collapse2original = function(leaf_table, tree_original, tree_collapsed, node_num_mapping) {
-    num_leaf_original = length(tree_original$tip.label)
-    node_names_collapsed = unique(stats::na.omit(as.character(leaf_table[['node_name']])))
-    params = unique(stats::na.omit(as.character(leaf_table[['param']])))
+    if (is.factor(leaf_table$node_name)) {
+        levels(leaf_table$node_name) = union(levels(leaf_table$node_name), tree_original$tip.label)
+    }
+    tip_map = node_num_mapping[node_num_mapping$tree_original <= length(tree_original$tip.label),,drop=FALSE]
+    original_tips = split(tree_original$tip.label[tip_map$tree_original], tip_map$tree_collapsed)
+    labels = as.character(leaf_table$node_name)
+    params = as.character(leaf_table$param)
+    leaf_labels = unique(labels[labels %in% tree_collapsed$tip.label])
+    tip_numbers = match(leaf_labels, tree_collapsed$tip.label)
     rows = list()
-    row_index = 0L
-    for (param in params) {
-        for (node_name_collapsed in node_names_collapsed) {
-            if (node_name_collapsed %in% c(tree_collapsed$tip.label, tree_collapsed$node.label)) {
-                node_num_collapsed = get_node_num_by_name(tree_collapsed, node_name_collapsed)
-                if (length(node_num_collapsed) != 1) {
-                    next
-                }
-                node_num_originals = node_num_mapping[(node_num_mapping['tree_collapsed']==node_num_collapsed),'tree_original']
-                for (node_num_original in node_num_originals) {
-                    if (node_num_original <= num_leaf_original) {
-                        node_name_original = get_node_name_by_num(tree_original, node_num_original)
-                        conditions = (as.character(leaf_table[['param']]) == param) &
-                            (as.character(leaf_table[['node_name']]) == node_name_collapsed)
-                        conditions[is.na(conditions)] = FALSE
-                        row = leaf_table[conditions,]
-                        if (!nrow(row)) {
-                            next
-                        }
-                        row[,'node_name'] = node_name_original
-                        row_index = row_index + 1L
-                        rows[[row_index]] = row
-                    }
-                }
-            }
+    for (param in unique(params[!is.na(params)])) {
+        for (i in seq_along(leaf_labels)) {
+            label = leaf_labels[[i]]
+            tips = original_tips[[as.character(tip_numbers[[i]])]]
+            matches = which(params == param & labels == label)
+            if (!length(tips) || !length(matches)) next
+            group = leaf_table[rep(matches, times=length(tips)),,drop=FALSE]
+            group$node_name[] = rep(tips, each=length(matches))
+            rows[[length(rows) + 1L]] = group
         }
     }
-    df = if (length(rows)) do.call(rbind, rows) else data.frame()
+    df = if (length(rows)) do.call(rbind, rows) else leaf_table[FALSE,,drop=FALSE]
     rownames(df) = NULL
-    return(df)
+    df
 }

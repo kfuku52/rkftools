@@ -117,7 +117,87 @@
 }
 
 
+.warn_representative_lengths = function(tree, index, clades, below) {
+    if (is.null(tree$edge.length) || all(lengths(clades) == 1L)) return(invisible(NULL))
+    # Start each path at its clade's incoming edge. For a complete collapse
+    # only the terminal edges are candidates for the artificial root edge.
+    distance = tree$edge.length[index$edge_index]
+    if (length(below)) {
+        for (node in index$preorder[index$preorder %in% below]) {
+            distance[[node]] = distance[[node]] + distance[[index$parent[[node]]]]
+        }
+    }
+    tips = match(unlist(clades, use.names=FALSE), tree$tip.label)
+    by_clade = utils::relist(distance[tips], clades)
+    for (i in seq_along(clades)) {
+        values = by_clade[[i]]
+        if (all(is.na(values))) next
+        if (!anyNA(values)) {
+            bounds = range(values)
+            if (isTRUE(all.equal(bounds[1L], bounds[2L], scale=max(abs(bounds)),
+                    tolerance=.Machine$double.eps))) next
+        }
+        warning('Collapsed node ', names(clades)[[i]], ' uses representative tip "', clades[[i]][[1L]],
+            '". Choosing a different tip can change its branch length.', call.=FALSE)
+    }
+}
+
+.prune_collapsed_clades = function(tree, index, roots, clades) {
+    tips = seq_along(tree$tip.label)
+    representatives = vapply(clades, `[[`, character(1), 1L)
+    retained = match(representatives, tree$tip.label)
+    complete = index$root %in% roots
+    below = if (!complete) .descendant_nodes(index, roots)
+    .warn_representative_lengths(tree, index, clades, below)
+    if (complete) {
+        # Keep the conventional artificial root for a complete collapse.
+        if (length(tips) == 1L && tree$Nnode == 1L) {
+            tree$tip.label = as.character(roots)
+            return(tree)
+        }
+        out = list(edge=matrix(c(2L, 1L), 1L, 2L), tip.label=as.character(roots), Nnode=1L)
+        out$edge.length = tree$edge.length[index$edge_index[retained]]
+        out$node.label = tree$node.label[index$parent[retained] - index$num_tip]
+        return(structure(out, class='phylo'))
+    }
+
+    surviving_tips = tips[!(tips %in% below) | tips %in% retained]
+    surviving_internal = setdiff(index$num_tip + seq_len(tree$Nnode), c(roots, below))
+    kept_nodes = c(surviving_tips, surviving_internal)
+    new_num = integer(index$max_node)
+    new_num[kept_nodes] = seq_along(kept_nodes)
+    new_num[roots] = new_num[retained]
+    if (!is.null(tree$edge.length)) {
+        # Preserve the original distance to the representative tip.
+        for (i in seq_along(roots)) {
+            node = retained[[i]]
+            incoming = index$edge_index[[roots[[i]]]]
+            while (node != roots[[i]]) {
+                tree$edge.length[incoming] = tree$edge.length[incoming] +
+                    tree$edge.length[index$edge_index[[node]]]
+                node = index$parent[[node]]
+            }
+        }
+    }
+    keep = !tree$edge[,2] %in% below
+    tree$edge = cbind(new_num[tree$edge[keep,1]], new_num[tree$edge[keep,2]])
+    if (!is.null(tree$edge.length)) tree$edge.length = tree$edge.length[keep]
+    tree$tip.label[retained] = as.character(roots)
+    tree$tip.label = tree$tip.label[surviving_tips]
+    tree$node.label = tree$node.label[surviving_internal - index$num_tip]
+    tree$Nnode = length(surviving_internal)
+    attr(tree, 'order') = NULL
+    ape::reorder.phylo(tree)
+}
+
+
 #' Collapse selected clades and estimate their root traits
+#'
+#' The first descendant tip in input tip order represents each selected
+#' clade. Its new branch spans the path from the clade's parent to that tip.
+#' If the entire tree is collapsed, the artificial root retains only that
+#' tip's terminal edge. A warning identifies clades where choosing another
+#' representative could change the retained length.
 #'
 #' @param tree A rooted `phylo` tree.
 #' @param trait_table A numeric table named by tree tips.
@@ -127,28 +207,11 @@
 #' @export
 collapse_clades = function(tree, trait_table, collapse_node_nums, verbose=FALSE) {
     verbose = .normalize_single_logical_arg(verbose, 'verbose')
-    .validate_phylo_input(tree, context='tree', rooted=TRUE, unique_tips=TRUE)
+    index = .validate_phylo_input(tree, context='tree', rooted=TRUE, unique_tips=TRUE)
     if (verbose) {
         message('Number of leaves before collapse: ', length(tree$tip.label))
     }
-    .validate_numeric_trait_table(trait_table)
-    if (is.null(rownames(trait_table))) {
-        stop('trait_table must have row names that match tree tip labels.')
-    }
-    if (anyDuplicated(rownames(trait_table))) {
-        duplicated_rows = unique(rownames(trait_table)[duplicated(rownames(trait_table))])
-        stop(
-            'trait_table has duplicated row name(s): ',
-            paste(duplicated_rows, collapse=', ')
-        )
-    }
-    missing_tip_rows = setdiff(tree$tip.label, rownames(trait_table))
-    if (length(missing_tip_rows)) {
-        stop(
-            'trait_table is missing rows for tree tip label(s): ',
-            paste(missing_tip_rows, collapse=', ')
-        )
-    }
+    trait_table_aligned = .align_tip_traits(tree, trait_table)
     if (length(collapse_node_nums)) {
         collapse_node_nums = tryCatch(
             .normalize_integerish(
@@ -166,7 +229,6 @@ collapse_clades = function(tree, trait_table, collapse_node_nums, verbose=FALSE)
             }
         )
     }
-    trait_table_aligned = trait_table[tree$tip.label,,drop=FALSE]
     if (anyDuplicated(collapse_node_nums)) {
         warning('Duplicate node id(s) found in collapse_node_nums; duplicates will be ignored.')
         collapse_node_nums = unique(collapse_node_nums)
@@ -185,10 +247,7 @@ collapse_clades = function(tree, trait_table, collapse_node_nums, verbose=FALSE)
         }
     }
     if (length(collapse_node_nums) > 1) {
-        is_redundant_descendant = vapply(collapse_node_nums, function(nn) {
-            ancestors = get_ancestor_num(tree, nn)
-            any(ancestors %in% collapse_node_nums)
-        }, logical(1))
+        is_redundant_descendant = collapse_node_nums %in% .descendant_nodes(index, collapse_node_nums)
         if (any(is_redundant_descendant)) {
             redundant_nodes = collapse_node_nums[is_redundant_descendant]
             warning(
@@ -199,22 +258,17 @@ collapse_clades = function(tree, trait_table, collapse_node_nums, verbose=FALSE)
         }
     }
     collapse_leaf_names = list()
-    retain_tips = character(0)
-    all_drop_tips = character(0)
     collapsed_trait_rows = list()
     for (cnn in collapse_node_nums) {
         collapse_key = as.character(cnn)
-        collapse_leaf_names[[collapse_key]] = get_tip_labels(tree, cnn)
-        retain_tip = collapse_leaf_names[[collapse_key]][[1]]
-        drop_tips = collapse_leaf_names[[collapse_key]][-1]
+        tip_nums = .descendant_nodes(index, cnn, leaf_only=TRUE)
+        collapse_leaf_names[[collapse_key]] = tree$tip.label[tip_nums]
         if (collapse_key %in% setdiff(tree$tip.label, collapse_leaf_names[[collapse_key]])) {
             stop(
                 'Collapsed node label "', collapse_key,
                 '" conflicts with an existing tip label outside the clade.'
             )
         }
-        retain_tips[[collapse_key]] = retain_tip
-        all_drop_tips = c(all_drop_tips, drop_tips)
         subtree = ape::extract.clade(tree, cnn)
         subtree_traits = trait_table_aligned[subtree$tip.label,,drop=FALSE]
         subtree_root_states = vapply(seq_len(ncol(trait_table_aligned)), function(i) {
@@ -228,10 +282,7 @@ collapse_clades = function(tree, trait_table, collapse_node_nums, verbose=FALSE)
     out_tree = tree
     out_trait = trait_table_aligned
     if (length(collapse_node_nums)) {
-        out_tree = ape::drop.tip(out_tree, tip=all_drop_tips, trim.internal=TRUE)
-        for (collapse_key in names(retain_tips)) {
-            out_tree$tip.label[out_tree$tip.label == retain_tips[[collapse_key]]] = collapse_key
-        }
+        out_tree = .prune_collapsed_clades(tree, index, collapse_node_nums, collapse_leaf_names)
         collapsed_leaves = unique(unlist(collapse_leaf_names, use.names=FALSE))
         out_trait = out_trait[!(rownames(out_trait) %in% collapsed_leaves),,drop=FALSE]
         out_trait = rbind(out_trait, do.call(rbind, collapsed_trait_rows))
@@ -354,13 +405,11 @@ map_node_num = function(tree_original, tree_collapsed, collapse_leaf_names=list(
                 identical(as.integer(targets), collapsed_index[['root']])) {
             next # The synthetic root above a completely collapsed tree.
         }
-        if (length(targets) == 1L && length(candidates)) {
-            mapped_collapsed_num[candidates] = targets
-        } else if (length(candidates) == length(targets)) {
-            mapped_collapsed_num[candidates] = targets
-        } else {
+        if (length(candidates) != length(targets) &&
+                !(length(targets) == 1L && length(candidates))) {
             stop('Ambiguous node mapping: incompatible unary chains in map_node_num().')
         }
+        mapped_collapsed_num[candidates] = targets
     }
 
     if (anyNA(mapped_collapsed_num)) {

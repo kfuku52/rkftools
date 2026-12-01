@@ -44,3 +44,23 @@ test_that("zero-distance duplicates survive every MAD output consistently", {
             suppressWarnings(MAD(tree, "custom")))
     }
 })
+
+test_that("MAD scores and proportions survive changes of branch-length units", {
+    tree <- ape::read.tree(text="(A:1,B:1,C:5);")
+    reference <- MAD(tree, "custom")
+    tree$tip.label[1] <- "NA"
+    for (scale in c(1e-200, 1, 1e200)) {
+        input <- tree
+        input$edge.length <- tree$edge.length * scale
+        out <- MAD(input, "custom")
+        expect_identical(out[[4]], reference[[4]])
+        expect_equal(out[[5]], reference[[5]])
+        expect_equal(out[[7]], reference[[7]])
+        rooted <- out[[6]][[1]]
+        expect_setequal(rooted$tip.label, tree$tip.label)
+        expect_equal(ape::node.depth.edgelength(rooted)[1:3] / scale, c(3,3,3))
+        expect_equal(out[[2]]$clock_cv, 0)
+    }
+    expect_error(get_rooted_newick(tree, 1, c(-0.5, 0, 1)), "rho")
+    expect_error(MAD("(A:1,B:3);"), "at least three tips")
+})

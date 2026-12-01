@@ -95,20 +95,10 @@ pad_short_edges = function(tree, threshold=1e-6, external_only=FALSE, verbose=FA
 #' @return A single logical value.
 #' @export
 contains_polytomy = function(phy) {
-    .validate_phylo_input(phy, context='phy')
-    child_counts = table(phy[['edge']][,1])
-    if (ape::is.rooted(phy)) {
-        return(any(child_counts > 2L))
-    }
-    root_num = get_root_num(phy)
-    if (length(root_num) != 1L) {
-        stop('phy must have exactly one root node in contains_polytomy().')
-    }
-    node_nums = as.integer(names(child_counts))
-    underlying_degrees = as.integer(child_counts)
-    underlying_degrees[node_nums != root_num] =
-        underlying_degrees[node_nums != root_num] + 1L
-    any(underlying_degrees > 3L)
+    index = .validate_phylo_input(phy, context='phy')
+    counts = lengths(index[['children']])
+    if (!ape::is.rooted(phy)) counts[index[['root']]] = counts[index[['root']]] - 1L
+    any(counts > 2L)
 }
 
 
@@ -162,27 +152,11 @@ multi2bi_node_number_transfer = function(multifurcated_tree, bifurcated_tree, ve
     }
     internal_node_counts = table(mtree[['edge']][,1])
     polytomy_parents = as.integer(names(internal_node_counts)[internal_node_counts > 2])
-    if (!length(polytomy_parents)) {
-        return(data.frame(mtree_node=integer(0), btree_node=integer(0)))
-    }
-    if (verbose) {
+    if (verbose && length(polytomy_parents)) {
         message('Polytomy parent nodes: ', paste(polytomy_parents, collapse=', '))
     }
-    df = data.frame(mtree_node=integer(0), btree_node=integer(0))
-    for (mtree_pp in polytomy_parents) {
-        matched_nodes = as.integer(names(btree_signatures)[
-            btree_signatures == mtree_signatures[[as.character(mtree_pp)]]
-        ])
-        if (length(matched_nodes)) {
-            df = rbind(df, data.frame(
-                mtree_node=mtree_pp,
-                btree_node=matched_nodes[[1]]
-            ))
-        } else {
-            warning('Failed to map polytomy parent node to bifurcated tree: ', mtree_pp)
-        }
-    }
-    return(df)
+    matches = match(mtree_signatures[as.character(polytomy_parents)], btree_signatures)
+    data.frame(mtree_node=polytomy_parents, btree_node=as.integer(names(btree_signatures)[matches]))
 }
 
 
@@ -199,14 +173,8 @@ collapse_short_branches = function(tree, tol=1e-8, verbose=FALSE) {
     .validate_phylo_input(
         tree, context='tree', require_lengths=TRUE, unique_tips=TRUE
     )
-    if (is.null(tree[['edge.length']]) || length(tree[['edge.length']]) != nrow(tree[['edge']])) {
-        stop('tree must contain one branch length per edge in collapse_short_branches().')
-    }
     if (any(!is.finite(tree[['edge.length']][!is.na(tree[['edge.length']])]))) {
         stop('tree must not contain infinite branch lengths in collapse_short_branches().')
-    }
-    if (anyDuplicated(tree[['tip.label']])) {
-        stop('tree must have unique tip labels in collapse_short_branches().')
     }
     out_tree = tree
     edge_lengths = as.numeric(out_tree$edge.length)
@@ -261,9 +229,6 @@ force_ultrametric = function(tree, stop_if_larger_change=0.01, verbose=FALSE) {
         stop_if_larger_change, 'stop_if_larger_change', min_value=0
     )
     .validate_phylo_input(out_tree, context='tree', require_lengths=TRUE)
-    if (is.null(out_tree[['edge.length']]) || length(out_tree[['edge.length']]) != nrow(out_tree[['edge']])) {
-        stop('tree must contain one branch length per edge in force_ultrametric().')
-    }
     if (any(is.na(out_tree[['edge.length']]))) {
         stop('tree contains NA edge lengths. Please resolve NA values before force_ultrametric().')
     }
@@ -299,10 +264,10 @@ force_ultrametric = function(tree, stop_if_larger_change=0.01, verbose=FALSE) {
             message('Total branch length difference: ', sum_adjustment)
         }
         allowed_adjustment = sum(abs(out_tree[['edge.length']])) * stop_if_larger_change
-        if (!(sum_adjustment < allowed_adjustment)) {
+        if (sum_adjustment > allowed_adjustment) {
             stop(
                 'Ultrametric adjustment exceeded the allowed fraction: ',
-                sum_adjustment, ' >= ', allowed_adjustment, '.'
+                sum_adjustment, ' > ', allowed_adjustment, '.'
             )
         }
     }
@@ -332,10 +297,21 @@ get_single_branch_tree = function(name, dist) {
 }
 
 
-#' Collapse redundant singleton root edges
+#' Collapse single-child nodes throughout a tree
+#'
+#' For trees with multiple tips, [ape::collapse.singles()] joins the two
+#' edges at each internal single-child node and sums their lengths when
+#' present. When the root has one child, the lengths along the chain above
+#' the first branching node are recorded in `root.edge`. A one-tip tree
+#' is returned as supplied.
 #'
 #' @param phy A `phylo` tree.
 #' @return A `phylo` tree with singleton nodes collapsed where applicable.
+#' @examples
+#' tree <- ape::read.tree(text = "((A:1)U:2,B:3)R;")
+#' joined <- remove_redundant_root_edge(tree)
+#' joined$node.label # "R"
+#' joined$edge.length[joined$edge[, 2] == match("A", joined$tip.label)] # 3
 #' @export
 remove_redundant_root_edge = function(phy) {
     if (is.null(phy[['tip.label']]) || length(phy[['tip.label']]) <= 1) {

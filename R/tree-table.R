@@ -1,9 +1,6 @@
 
 # See the file-level naming convention above for *_num, *_id, and *_name.
 .table2phylo_is_parent_sentinel = function(values) {
-    if (is.factor(values)) {
-        values = as.character(values)
-    }
     is_sentinel = is.na(values)
     values_chr = trimws(as.character(values))
     is_sentinel = is_sentinel | (values_chr == '')
@@ -36,133 +33,41 @@
 }
 
 
-.table2phylo_detect_root_id = function(df, branch_col='branch_id', parent_col='parent') {
-    branch_ids = df[[branch_col]]
-    is_sentinel_parent = .table2phylo_is_parent_sentinel(df[[parent_col]])
-    sentinel_rows = which(is_sentinel_parent)
-    if (length(sentinel_rows) == 1) {
-        return(branch_ids[[sentinel_rows]])
+# Validate row references before handing the tree to ape.
+.table2phylo_validate_graph = function(branch_ids, parent_rows, sister_ids, root_row) {
+    rows = seq_along(branch_ids)
+    nonroot = rows[-root_row]
+    if (anyNA(parent_rows[nonroot])) {
+        stop('Unknown parent branch_id reference(s) in table2phylo().')
     }
-    if (length(sentinel_rows) > 1) {
-        sentinel_ids = unique(as.character(branch_ids[sentinel_rows]))
-        stop(
-            'Ambiguous root candidate(s) in table2phylo(): multiple sentinel-parent rows found for branch_id: ',
-            paste(sentinel_ids, collapse=', ')
-        )
+    if (any(parent_rows[nonroot] == nonroot)) {
+        stop('Self-referential parent branch_id(s) in table2phylo().')
     }
-
-    stop('Unable to infer root in table2phylo(): exactly one sentinel-parent row is required.')
-}
-
-
-.table2phylo_validate_graph = function(df, root_id, name_col, dist_col) {
-    branch_ids = as.character(df[['branch_id']])
-    parent_ids = as.character(df[['parent']])
-    sister_ids = as.character(df[['sister']])
-    node_names = as.character(df[[name_col]])
-
-    if (anyDuplicated(branch_ids)) {
-        stop('Duplicate branch_id values detected in table2phylo().')
+    children = split(nonroot, factor(parent_rows[nonroot], levels=rows))
+    queue = integer(length(rows))
+    queue[[1L]] = root_row
+    size = 1L
+    for (i in rows) {
+        if (i > size) stop('Disconnected or cyclic branch_id rows in table2phylo().')
+        child_rows = children[[queue[[i]]]]
+        queue[size + seq_along(child_rows)] = child_rows
+        size = size + length(child_rows)
     }
-    missing_names = is.na(node_names) | trimws(node_names) == ''
-    if (any(missing_names)) {
-        stop('name_col contains missing/blank value(s) in table2phylo().')
-    }
-    root_index = match(as.character(root_id), branch_ids)
-    nonroot_index = setdiff(seq_along(branch_ids), root_index)
-    if (!.table2phylo_is_parent_sentinel(parent_ids[[root_index]])) {
-        stop('The root row must have a sentinel parent in table2phylo().')
-    }
-    if (!.table2phylo_is_parent_sentinel(sister_ids[[root_index]])) {
+    if (!.table2phylo_is_parent_sentinel(sister_ids[[root_row]])) {
         stop('The root row must have a sentinel sister in table2phylo().')
     }
-
-    if (length(nonroot_index)) {
-        nonroot_parents = parent_ids[nonroot_index]
-        sentinel_parent = .table2phylo_is_parent_sentinel(nonroot_parents)
-        if (any(sentinel_parent)) {
-            stop(
-                'Only the root row may have a sentinel parent in table2phylo(). branch_id: ',
-                paste(branch_ids[nonroot_index][sentinel_parent], collapse=', ')
-            )
-        }
-        unknown_parents = setdiff(nonroot_parents, branch_ids)
-        if (length(unknown_parents)) {
-            stop(
-                'Unknown parent branch_id reference(s) in table2phylo(): ',
-                paste(unique(unknown_parents), collapse=', ')
-            )
-        }
-        self_parent = branch_ids[nonroot_index] == nonroot_parents
-        if (any(self_parent)) {
-            stop(
-                'Self-referential parent branch_id(s) in table2phylo(): ',
-                paste(branch_ids[nonroot_index][self_parent], collapse=', ')
-            )
-        }
+    degrees = lengths(children)
+    binary = children[degrees == 2L]
+    first = unname(vapply(binary, `[[`, integer(1), 1L))
+    second = unname(vapply(binary, `[[`, integer(1), 2L))
+    if (!identical(sister_ids[c(first, second)], branch_ids[c(second, first)])) {
+        stop('Non-reciprocal sister references under a binary parent in table2phylo().')
     }
-
-    children_by_parent = split(branch_ids[nonroot_index], parent_ids[nonroot_index])
-    reachable = as.character(root_id)
-    frontier = reachable
-    while (length(frontier)) {
-        next_frontier = unique(unlist(children_by_parent[frontier], use.names=FALSE))
-        next_frontier = setdiff(next_frontier, reachable)
-        reachable = c(reachable, next_frontier)
-        frontier = next_frontier
+    other = nonroot[degrees[parent_rows[nonroot]] != 2L]
+    if (any(!.table2phylo_is_parent_sentinel(sister_ids[other]))) {
+        stop('Unary and multifurcating children must use sentinel sister values in table2phylo().')
     }
-    unreachable = setdiff(branch_ids, reachable)
-    if (length(unreachable)) {
-        stop(
-            'Disconnected or cyclic branch_id row(s) in table2phylo(): ',
-            paste(unreachable, collapse=', ')
-        )
-    }
-
-    tip_ids = setdiff(branch_ids, names(children_by_parent))
-    tip_names = node_names[match(tip_ids, branch_ids)]
-    if (anyDuplicated(tip_names)) {
-        stop(
-            'table2phylo() requires unique tip labels. Duplicated label(s): ',
-            paste(unique(tip_names[duplicated(tip_names)]), collapse=', ')
-        )
-    }
-
-    for (parent_id in names(children_by_parent)) {
-        children = children_by_parent[[parent_id]]
-        if (length(children) > 2L) {
-            child_indices = match(children, branch_ids)
-            if (any(!.table2phylo_is_parent_sentinel(sister_ids[child_indices]))) {
-                stop(
-                    'Children of a multifurcating parent must use sentinel sister values ',
-                    'in table2phylo(): parent branch_id ', parent_id, '.'
-                )
-            }
-        } else if (length(children) == 1L) {
-            child_index = match(children, branch_ids)
-            if (!.table2phylo_is_parent_sentinel(sister_ids[[child_index]])) {
-                stop(
-                    'A child without a sister must use a sentinel sister in table2phylo(): ',
-                    children
-                )
-            }
-        } else if (length(children) == 2L) {
-            first_index = match(children[[1]], branch_ids)
-            second_index = match(children[[2]], branch_ids)
-            if (!identical(sister_ids[[first_index]], children[[2]]) ||
-                    !identical(sister_ids[[second_index]], children[[1]])) {
-                stop(
-                    'Non-reciprocal sister references under parent branch_id ',
-                    parent_id, ' in table2phylo().'
-                )
-            }
-        }
-    }
-
-    if (any(is.na(df[[dist_col]][nonroot_index]))) {
-        stop('Non-root branches must have finite branch lengths in table2phylo().')
-    }
-    invisible(children_by_parent)
+    invisible(NULL)
 }
 
 
@@ -197,81 +102,50 @@ table2phylo = function(df, name_col, dist_col) {
     if (!is.data.frame(df) || nrow(df) == 0L) {
         stop('df must be a non-empty data.frame in table2phylo().')
     }
-    df_local = df
     .validate_branch_columns(name_col, dist_col)
-    required_cols = unique(c('branch_id', 'parent', 'sister', name_col, dist_col))
-    missing_cols = required_cols[!(required_cols %in% colnames(df_local))]
-    if (length(missing_cols) > 0) {
+    required_cols = c('branch_id', 'parent', 'sister', name_col, dist_col)
+    missing_cols = setdiff(required_cols, names(df))
+    if (length(missing_cols)) {
         stop('Missing required columns in table2phylo(): ', paste(missing_cols, collapse=', '))
     }
-    id_cols = c('branch_id', 'parent', 'sister')
-    for (id_col in id_cols) {
-        df_local[[id_col]] = as.character(df_local[[id_col]])
+    if (anyDuplicated(names(df)[names(df) %in% required_cols])) {
+        stop('Required column names must be unique in table2phylo().')
     }
-    branch_ids_chr = as.character(df_local[['branch_id']])
-    missing_branch_ids = is.na(branch_ids_chr) | (trimws(branch_ids_chr) == '')
-    if (any(missing_branch_ids)) {
+    branch_ids = as.character(df[['branch_id']])
+    if (anyNA(branch_ids) || any(trimws(branch_ids) == '')) {
         stop('branch_id contains missing/blank value(s) in table2phylo().')
     }
+    if (anyDuplicated(branch_ids)) stop('Duplicate branch_id values detected in table2phylo().')
+    distances = .table2phylo_normalize_dist_column(df[[dist_col]])
+    parent_ids = as.character(df[['parent']])
+    root = which(.table2phylo_is_parent_sentinel(parent_ids))
+    if (!length(root)) stop('Unable to infer root in table2phylo(): exactly one sentinel-parent row is required.')
+    if (length(root) > 1L) stop('Ambiguous root candidates in table2phylo(): multiple sentinel-parent rows.')
+    parent_rows = match(parent_ids, branch_ids)
+    .table2phylo_validate_graph(branch_ids, parent_rows, as.character(df[['sister']]), root)
+    labels = as.character(df[[name_col]])
+    if (anyNA(labels) || any(trimws(labels) == '')) {
+        stop('name_col contains missing/blank value(s) in table2phylo().')
+    }
+    if (is.na(distances[[root]])) distances[[root]] = 0
+    if (anyNA(distances)) stop('Non-root branches must have finite branch lengths in table2phylo().')
+    if (nrow(df) == 1L) return(get_single_branch_tree(labels[[root]], distances[[root]]))
 
-    df_local[[dist_col]] = .table2phylo_normalize_dist_column(df_local[[dist_col]])
-    root_id = .table2phylo_detect_root_id(df_local, branch_col='branch_id', parent_col='parent')
-    if (is.na(root_id) || trimws(as.character(root_id)) == '') {
-        stop('Failed to infer a valid root branch_id in table2phylo().')
-    }
-    is_root_row = (as.character(df_local[,'branch_id']) == as.character(root_id))
-    is_root_row[is.na(is_root_row)] = FALSE
-    if (sum(is_root_row) != 1) {
-        stop('Failed to identify a unique root row in table2phylo().')
-    }
-    .table2phylo_validate_graph(
-        df=df_local,
-        root_id=root_id,
-        name_col=name_col,
-        dist_col=dist_col
-    )
-
-    branch_ids = as.character(df_local[['branch_id']])
-    parent_ids = as.character(df_local[['parent']])
-    node_names = as.character(df_local[[name_col]])
-    root_index = match(as.character(root_id), branch_ids)
-    root_name = node_names[[root_index]]
-    root_dist = df_local[[dist_col]][[root_index]]
-    if (is.na(root_name) || trimws(as.character(root_name)) == '') {
-        stop('Failed to resolve root metadata in table2phylo().')
-    }
-    if (is.na(root_dist)) {
-        root_dist = 0
-    }
-    if (nrow(df_local) == 1L) {
-        return(get_single_branch_tree(root_name, root_dist))
-    }
-
-    nonroot_index = setdiff(seq_len(nrow(df_local)), root_index)
-    parent_node_ids = unique(parent_ids[nonroot_index])
-    tip_ids = branch_ids[!(branch_ids %in% parent_node_ids)]
-    internal_ids = c(as.character(root_id), setdiff(parent_node_ids, as.character(root_id)))
-    num_tip = length(tip_ids)
-    num_internal = length(internal_ids)
-    node_num_by_id = c(
-        stats::setNames(seq_len(num_tip), tip_ids),
-        stats::setNames(num_tip + seq_len(num_internal), internal_ids)
-    )
-
-    edge = cbind(
-        as.integer(node_num_by_id[parent_ids[nonroot_index]]),
-        as.integer(node_num_by_id[branch_ids[nonroot_index]])
-    )
-    edge_lengths = as.numeric(df_local[[dist_col]][nonroot_index])
-    names_by_id = stats::setNames(node_names, branch_ids)
+    rows = seq_along(branch_ids)
+    nonroot = rows[-root]
+    internal = unique(c(root, parent_rows[nonroot]))
+    tips = setdiff(rows, internal)
+    if (anyDuplicated(labels[tips])) stop('table2phylo() requires unique tip labels.')
+    node_num = integer(length(rows))
+    node_num[c(tips, internal)] = rows
     phy = list(
-        edge=edge,
-        tip.label=unname(names_by_id[tip_ids]),
-        edge.length=edge_lengths,
-        Nnode=as.integer(num_internal),
-        node.label=unname(names_by_id[internal_ids])
+        edge=cbind(node_num[parent_rows[nonroot]], node_num[nonroot]),
+        tip.label=labels[tips],
+        edge.length=distances[nonroot],
+        Nnode=length(internal),
+        node.label=labels[internal],
+        root.edge=distances[[root]]
     )
-    phy[['root.edge']] = as.numeric(root_dist)
     class(phy) = 'phylo'
     phy = ape::reorder.phylo(phy, order='cladewise')
     if (length(phy[['tip.label']]) > 1L) {
@@ -281,19 +155,24 @@ table2phylo = function(df, name_col, dist_col) {
 }
 
 
-.phylo2table_make_branch_id_map = function(phy, node_nums, index=.build_phy_index(phy)) {
-    num_tip = index[['num_tip']]
-    tip_rank = integer(num_tip)
-    tip_rank[order(as.character(phy[['tip.label']]))] = seq_len(num_tip)
-    tip_cache = .node_tip_cache(index, tip_rank)
-    # Preserve the historical numerical_label ordering, including unary ties.
-    signatures = vapply(tip_cache[node_nums], function(ranks) {
-        bits = rep('0', num_tip)
-        bits[num_tip - ranks + 1L] = '1'
-        paste0(bits, collapse='')
-    }, character(1))
-    branch_ids = integer(length(node_nums))
-    branch_ids[order(signatures, node_nums)] = seq_along(node_nums) - 1L
+.phylo2table_make_branch_id_map = function(phy, index) {
+    # A clade's highest-ranked tip is its highest set bit. Clades sharing
+    # that tip are nested, so their sizes order them exactly like bit strings.
+    # Equal sizes on a unary chain retain the historical node-number tie break.
+    highest = integer(index[['max_node']])
+    highest[order(phy[['tip.label']])] = seq_along(phy[['tip.label']])
+    size = integer(length(highest))
+    size[seq_along(phy[['tip.label']])] = 1L
+    for (node in index[['postorder']]) {
+        children = index[['children']][[node]]
+        if (length(children)) {
+            highest[[node]] = max(highest[children])
+            size[[node]] = sum(size[children])
+        }
+    }
+    nodes = seq_along(highest)
+    branch_ids = integer(length(nodes))
+    branch_ids[order(highest, size, nodes)] = nodes - 1L
     branch_ids
 }
 
@@ -330,8 +209,7 @@ phylo2table = function(phy, name_col='label', dist_col='dist') {
     }
     phy = fill_node_labels(phy)
     node_names = c(phy[['tip.label']], phy[['node.label']])
-    branch_ids = .phylo2table_make_branch_id_map(
-        phy, seq_len(index[['max_node']]), index=index)
+    branch_ids = .phylo2table_make_branch_id_map(phy, index)
     sisters = rep(-999L, index[['max_node']])
     for (children in index[['children']]) {
         if (length(children) == 2L) sisters[children] = branch_ids[rev(children)]

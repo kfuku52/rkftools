@@ -168,11 +168,22 @@ not constrain transfers across those edges.
 `map_node_num()` distinguishes tips from unary internal nodes and matches unary
 chains in ancestor order. `collapse_clades()` records original node numbers as
 collapse-map keys; preserve those keys when passing its result to
-`map_node_num()`. A completely collapsed tree maps to its single tip, rather
-than the artificial root needed by the phylo representation.
+`map_node_num()`. A non-root collapse preserves the path length to the first
+descendant tip in the input tip order and retains unary nodes outside the
+selected clade. A complete collapse uses an artificial root above the
+representative tip and retains its terminal edge length. All original nodes
+then map to that one tip. In both cases, a warning names the clade and its
+representative when another tip would give a different length, including a
+known length in place of a missing one.
+
+`regime_table_collapse2original()` reports the label and candidate node
+numbers if a name in the regime table matches several nodes in the collapsed
+tree. Missing and unknown names pass through. Among original nodes mapped
+to a single collapsed node, it selects the one with the most descendant
+tips, using mapping order to break ties.
 
 MAD takes a Newick string (not a filename) or a `phylo` object. It requires
-complete finite branch lengths and at least one positive branch. Negative
+at least three tips, complete finite branch lengths and at least one positive branch. Negative
 lengths are converted to zero with a warning; an all-zero tree is rejected.
 Negative input lengths are normalized before rooted inputs are unrooted for
 scoring, so combining root branches cannot cancel a neighboring positive edge.
@@ -194,7 +205,7 @@ returned unrooted tree. Only `custom` includes root proportions for those rows;
 they are absent from `full`. Clock CV uses all returned tips. See `?MAD` for the
 ordered list elements and statistics column names.
 
-Model summaries accept both gene labels and species-only labels. As in the
+Fitted, restored, and placeholder model summaries accept both gene labels and species-only labels. As in the
 existing l1ou adapter, labels without a recognizable genus/species pair count
 verbatim; missing labels are rejected instead of being counted as a species.
 Trait imputation accepts numeric matrices and data frames. Restoring observed

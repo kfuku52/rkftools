@@ -3,7 +3,7 @@
     if (diagonal) {
         values = as.matrix(values)
         if (nrow(values) != ncol(values)) stop(param, ' must be a square matrix.')
-        if (nrow(values) > 1L && !is.null(rownames(values))) {
+        if (nrow(values) > 1L && (!is.null(rownames(values)) || !is.null(colnames(values)))) {
             if (anyDuplicated(rownames(values)) || !setequal(rownames(values), traits) ||
                     is.null(colnames(values)) || anyDuplicated(colnames(values)) ||
                     !setequal(colnames(values), traits)) {

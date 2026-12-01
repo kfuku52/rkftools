@@ -5,7 +5,7 @@
 #' @param original_trait_table Original traits named by tree tips. Supplied
 #'   trait names must be unique, non-blank, and distinct from `regime`,
 #'   `node_name`, and `param`.
-#' @return A long-format placeholder leaf table.
+#' @return A long-format placeholder leaf table in tree-tip order for each parameter.
 #' @export
 get_placeholder_leaf = function(tree, original_trait_table) {
     if (missing(tree) || !inherits(tree, 'phylo')) {
@@ -18,9 +18,12 @@ get_placeholder_leaf = function(tree, original_trait_table) {
     if (length(missing_tips)) {
         stop('original_trait_table is missing tree tip row(s): ', paste(missing_tips, collapse=', '))
     }
-    if (!is.null(colnames(original_trait_table))) {
-        .validate_model_trait_names(colnames(original_trait_table), 'original_trait_table')
-    }
+    if (anyDuplicated(rownames(original_trait_table))) stop('original_trait_table must have unique row names.')
+    trait_names = colnames(original_trait_table)
+    if (is.null(trait_names)) trait_names = paste0('trait', seq_len(ncol(original_trait_table)))
+    .validate_model_trait_names(trait_names, 'original_trait_table')
+    colnames(original_trait_table) = trait_names
+    original_trait_table = original_trait_table[tree$tip.label,,drop=FALSE]
     params = c('Y', 'optima', 'mu', 'residuals')
     rows = lapply(params, function(param) {
         tmp = data.frame(
@@ -68,9 +71,10 @@ get_placeholder_regime = function(tree, original_trait_table) {
 #'
 #' @param tree A `phylo` tree.
 #' @param original_trait_table Original numeric trait table.
+#' @inheritParams get_tree_table
 #' @return A one-row placeholder model summary.
 #' @export
-get_placeholder_tree = function(tree, original_trait_table) {
+get_placeholder_tree = function(tree, original_trait_table, species_parser='legacy', sep='_') {
     if (missing(tree) || !inherits(tree, 'phylo')) {
         stop('tree must be an object of class "phylo" in get_placeholder_tree().')
     }
@@ -83,7 +87,7 @@ get_placeholder_tree = function(tree, original_trait_table) {
         num_regime=1L,
         num_conv_regime=0L,
         num_uniq_regime=1L,
-        num_species=length(unique(tree[['tip.label']])),
+        num_species=.model_species_count(tree, species_parser, sep),
         num_leaf=length(tree[['tip.label']]),
         model_score=NA_real_,
         stringsAsFactors=FALSE

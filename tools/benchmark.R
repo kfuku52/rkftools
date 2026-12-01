@@ -8,10 +8,17 @@ for (argument in arguments) {
     if (!name %in% names(options)) stop("Unknown benchmark option: ", name)
     options[[name]] <- sub("^--[^=]+=", "", argument)
 }
+if (!grepl("^[0-9]+(,[0-9]+)*$", options$sizes) ||
+    !grepl("^[0-9]+$", options$repetitions)) stop("Sizes and repetitions must be integers.")
 sizes <- as.integer(strsplit(options$sizes, ",", fixed=TRUE)[[1]])
 repetitions <- as.integer(options$repetitions)
-if (anyNA(sizes) || any(sizes < 4L) || length(repetitions) != 1L ||
-    is.na(repetitions) || repetitions < 2L) stop("Use sizes >= 4 and at least two repetitions.")
+if (anyNA(sizes) || any(sizes < 4L) || anyDuplicated(sizes) ||
+    is.na(repetitions) || repetitions < 2L) stop("Use distinct sizes >= 4 and at least two repetitions.")
+maximum <- Inf
+if (nzchar(options[["max-ratio"]])) {
+    maximum <- as.numeric(options[["max-ratio"]])
+    if (!is.finite(maximum) || maximum <= 1) stop("--max-ratio must be greater than 1.")
+}
 if (!grepl("[.]csv$", options$output)) stop("--output must end in .csv")
 driver <- sub("^--file=", "", commandArgs()[grepl("^--file=", commandArgs())][[1]])
 source(file.path(dirname(driver), "load-local.R"))
@@ -82,6 +89,15 @@ make_overlap_case <- function(n) {
 }
 for (n in c(50L, 100L, 200L)) make_overlap_case(n)
 
+if (nzchar(options$baseline)) {
+    baseline <- utils::read.csv(options$baseline, stringsAsFactors=FALSE)
+    expected <- readRDS(sub("[.]csv$", ".outputs.rds", options$baseline))
+    if (!setequal(names(cases), names(expected))) stop("Baseline cases differ from this run.")
+    if (anyDuplicated(baseline$case) || !setequal(names(cases), baseline$case) ||
+        !is.numeric(baseline$median_seconds) || any(!is.finite(baseline$median_seconds)) ||
+        any(baseline$median_seconds < 0)) stop("Baseline timings must cover every case exactly once.")
+}
+
 results <- outputs <- samples <- list()
 for (id in names(cases)) {
     case <- cases[[id]]
@@ -115,9 +131,6 @@ saveRDS(outputs, sub("[.]csv$", ".outputs.rds", options$output))
 saveRDS(metadata, sub("[.]csv$", ".metadata.rds", options$output))
 
 if (nzchar(options$baseline)) {
-    baseline <- utils::read.csv(options$baseline, stringsAsFactors=FALSE)
-    expected <- readRDS(sub("[.]csv$", ".outputs.rds", options$baseline))
-    if (!setequal(names(outputs), names(expected))) stop("Baseline cases differ from this run.")
     for (id in names(outputs)) {
         difference <- all.equal(outputs[[id]], expected[[id]], tolerance=1e-8)
         if (!isTRUE(difference)) stop("Output changed for ", id, ": ", paste(difference, collapse="; "))
@@ -126,12 +139,8 @@ if (nzchar(options$baseline)) {
     comparison$ratio <- comparison$median_seconds / pmax(comparison$median_seconds_before, 0.001)
     utils::write.csv(comparison, sub("[.]csv$", ".comparison.csv", options$output), row.names=FALSE)
     message("Every benchmark output matches the baseline.")
-    if (nzchar(options[["max-ratio"]])) {
-        maximum <- as.numeric(options[["max-ratio"]])
-        if (!is.finite(maximum) || maximum <= 1) stop("--max-ratio must be greater than 1.")
-        slow <- comparison$ratio > maximum & comparison$median_seconds > 0.05
-        if (any(slow)) stop("Performance regression: ", paste(comparison$case[slow], collapse=", "))
-    }
+    slow <- comparison$ratio > maximum & comparison$median_seconds > 0.05
+    if (any(slow)) stop("Performance regression: ", paste(comparison$case[slow], collapse=", "))
 }
 print(result, row.names=FALSE)
 summary <- Sys.getenv("GITHUB_STEP_SUMMARY")

@@ -19,5 +19,9 @@ collapse_clades(tree, trait_table, collapse_node_nums, verbose = FALSE)
 A list containing the collapsed tree, aligned traits, and collapse map.
 }
 \description{
-Collapse selected clades and estimate their root traits
+The first descendant tip in input tip order represents each selected
+clade. Its new branch spans the path from the clade's parent to that tip.
+If the entire tree is collapsed, the artificial root retains only that
+tip's terminal edge. A warning identifies clades where choosing another
+representative could change the retained length.
 }

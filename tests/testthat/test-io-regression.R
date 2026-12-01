@@ -2,7 +2,7 @@ test_that("NOTUNG records and command-line parsing", {
     withr::local_seed(20260831)
     notung_tmp = tempfile()
     on.exit(unlink(notung_tmp), add=TRUE)
-    writeLines(c("#D g1 s1 s2", "  #D g2 s3 s4"), notung_tmp)
+    writeLines(c("#D g1 s1 s2", "#D-extra x y", "  #D g2 s3 s4"), notung_tmp)
     records = read_notung_parsable(notung_tmp, mode="D")
     expect_identical(as.character(records$gn_node), c("g1", "g2"))
     expect_error(

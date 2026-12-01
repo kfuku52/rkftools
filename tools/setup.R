@@ -18,6 +18,9 @@ if (length(missing)) {
     utils::install.packages(missing, lib=dev_library, repos=repos)
 }
 unavailable <- packages[!vapply(packages, requireNamespace, logical(1), quietly=TRUE)]
+if (!"testthat" %in% unavailable && utils::packageVersion("testthat", lib.loc=.libPaths()) < "3.1.8") {
+    stop("Dependency installation failed: testthat >= 3.1.8 is required.")
+}
 if (length(unavailable)) stop("Dependency installation failed: ", paste(unavailable, collapse=", "))
 message("Development library: ", normalizePath(dev_library))
 message("Ready for ", if ("--minimal" %in% args) "minimal" else "full", " checks.")

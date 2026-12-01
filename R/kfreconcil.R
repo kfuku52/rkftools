@@ -76,9 +76,6 @@ get_duplication_confidence_score = function(phy, node_num, species_parser='legac
         sum(species2 %in% species1)
     }
     union_count = length(species1) + length(species2) - intersect_count
-    if (union_count == 0L) {
-        return(0)
-    }
     intersect_count / union_count
 }
 
@@ -136,25 +133,8 @@ get_duplication_confidence_score = function(phy, node_num, species_parser='legac
     species_ids
 }
 
-.species_overlap_score_fast_impl = function(
-    phy,
-    dc_cutoff=0,
-    species_id_by_label=NULL,
-    species_parser='legacy',
-    sep='_'
-) {
-    index = .build_phy_index(phy)
+.species_overlap_score_fast_impl = function(phy, index, dc_cutoff, tip_species_ids) {
     tip_count = index[['num_tip']]
-    if (is.null(species_id_by_label)) {
-        tip_species_ids = unname(.tip_species_id_map(
-            phy[['tip.label']], species_parser=species_parser, sep=sep
-        ))
-    } else {
-        tip_species_ids = as.integer(species_id_by_label[phy[['tip.label']]])
-        if (anyNA(tip_species_ids)) {
-            stop('species_id_by_label must contain every tip label.')
-        }
-    }
     species_cache = vector('list', index[['max_node']])
     species_cache[seq_len(tip_count)] = as.list(tip_species_ids)
     skip_root = !ape::is.rooted(phy) &&
@@ -185,33 +165,15 @@ get_duplication_confidence_score = function(phy, node_num, species_parser='legac
 #' @export
 get_species_overlap_score = function(phy, dc_cutoff=0, species_parser='legacy', sep='_') {
     # this function assumes that leaf names are: GENUS_SPECIES_GENEID (e.g. Bos_taurus_AF492351.1)
-    species_parser = .normalize_species_parser_arg(
-        value=species_parser,
-        arg_name='species_parser'
-    )
-    sep = .normalize_single_string_arg(
-        value=sep,
-        arg_name='sep',
-        allow_empty=FALSE
-    )
-    .validate_phylo_input(
-        phy,
-        context='phy',
-        unique_tips=TRUE
-    )
+    index = .validate_phylo_input(phy, context='phy', unique_tips=TRUE)
     dc_cutoff = .normalize_finite_numeric_scalar(
         dc_cutoff,
         'dc_cutoff',
         min_value=0,
         max_value=1
     )
-    .species_overlap_score_fast_impl(
-        phy=phy,
-        dc_cutoff=dc_cutoff,
-        species_id_by_label=NULL,
-        species_parser=species_parser,
-        sep=sep
-    )
+    species_ids = unname(.tip_species_id_map(phy[['tip.label']], species_parser, sep))
+    .species_overlap_score_fast_impl(phy, index, dc_cutoff, species_ids)
 }
 
 .directed_species_overlap_scores = function(phy, species_ids) {
@@ -407,36 +369,7 @@ get_root_position_dependent_species_overlap_scores = function(
     species_parser='legacy',
     sep='_'
 ) {
-    species_parser = .normalize_species_parser_arg(
-        value=species_parser,
-        arg_name='species_parser'
-    )
-    sep = .normalize_single_string_arg(
-        value=sep,
-        arg_name='sep',
-        allow_empty=FALSE
-    )
-
-    .validate_phylo_input(
-        phy,
-        context='phy',
-        unique_tips=TRUE
-    )
-    root_num = get_root_num(phy)
-    if (length(root_num) != 1L || length(get_children_num(phy, root_num)) < 2L) {
-        stop('phy must contain one root with at least two children.')
-    }
-    num_edges = nrow(phy[['edge']])
-    if (num_edges == 0) {
-        return(numeric(0))
-    }
-    if (!is.null(nslots)) {
-        .resolve_parallel_cores(
-            requested=nslots,
-            max_tasks=num_edges,
-            auto_when_missing=FALSE
-        )
-    }
+    .validate_phylo_input(phy, context='phy', unique_tips=TRUE)
     species_ids = unname(.tip_species_id_map(
         tip_labels=phy[['tip.label']],
         species_parser=species_parser,
@@ -476,7 +409,7 @@ read_notung_parsable = function(file, mode='D') {
         if (!length(chunk)) {
             break
         }
-        matched_lines = grep("^\\s*#D\\b", chunk, value=TRUE)
+        matched_lines = grep("^\\s*#D(\\s|$)", chunk, value=TRUE)
         if (length(matched_lines)) {
             dup_lines = c(dup_lines, matched_lines)
         }
@@ -484,25 +417,14 @@ read_notung_parsable = function(file, mode='D') {
     if (length(dup_lines)==0) {
         return(empty_df)
     }
-    dup_items = strsplit(dup_lines, "\\s+")
-    parsed = lapply(dup_items, function(item_vec) {
-        item_values = item_vec[nchar(item_vec)>0]
-        if (length(item_values) && item_values[1] == '#D') {
-            item_values = item_values[-1]
-        }
-        if (length(item_values) != length(cols) - 1L) {
-            stop(
-                'Malformed NOTUNG duplication line: expected 3 fields after #D, got ',
-                length(item_values), '. Line: ', paste(item_vec, collapse=' ')
-            )
-        }
-        out = rep(NA_character_, length(cols))
-        out[1] = 'D'
-        out[1 + seq_along(item_values)] = item_values
-        out
-    })
-    df = data.frame(do.call(rbind, parsed), stringsAsFactors=FALSE)
-    rownames(df) = NULL
-    colnames(df) = cols
-    return(df)
+    fields = strsplit(trimws(dup_lines), "\\s+")
+    invalid = which(lengths(fields) != 4L)
+    if (length(invalid)) {
+        stop('Malformed NOTUNG duplication line: expected 3 fields after #D. Line: ',
+            dup_lines[[invalid[[1L]]]])
+    }
+    df = as.data.frame(do.call(rbind, fields), stringsAsFactors=FALSE)
+    names(df) = cols
+    df$event = 'D'
+    df
 }

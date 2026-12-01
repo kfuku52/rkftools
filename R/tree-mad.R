@@ -9,7 +9,7 @@
 get_rooted_newick = function(t, madr, rho) {
     madr_numeric = suppressWarnings(as.numeric(madr))
     if (length(madr_numeric) != 1 || is.na(madr_numeric) || !is.finite(madr_numeric) ||
-            madr_numeric != as.integer(madr_numeric) || madr_numeric < 1 ||
+            madr_numeric != trunc(madr_numeric) || madr_numeric < 1 ||
             madr_numeric > nrow(t$edge)) {
         stop('madr must be a single edge index in [1, ', nrow(t$edge), '] in get_rooted_newick().')
     }
@@ -20,18 +20,19 @@ get_rooted_newick = function(t, madr, rho) {
     if (!is.numeric(rho) || is.na(rho[madr]) || !is.finite(rho[madr])) {
         stop('rho[madr] must be finite in get_rooted_newick().')
     }
-    notu <- length(t$tip.label)
-    dis <- ape::dist.nodes(t)
-    pp <- rho[madr]*t$edge.length[madr]
-    nn <- t$edge[madr,]
-    rt <- phytools::reroot(t,nn[2], pos = pp)
-    rooted_newick <- ape::write.tree(rt)
-    dd <- dis[1:notu,nn]
-    sp <- dd[,1]<dd[,2]
-    otu2root <- vector(mode="numeric",notu)
-    otu2root[sp] <- dd[sp,1] + pp
-    otu2root[!sp] <- dd[!sp,1] - pp
-    ccv <- 100*stats::sd(otu2root)/mean(otu2root)
+    if (rho[madr] < 0 || rho[madr] > 1) stop('rho[madr] must be in [0, 1].')
+    # phytools uses "NA" and internal labels as temporary tip names.
+    original_labels = t$tip.label
+    reserved = c('NA', t$node.label)
+    if (any(original_labels %in% reserved)) {
+        t$tip.label = utils::tail(make.unique(c(reserved, original_labels)), length(original_labels))
+    }
+    rt = phytools::reroot(t, t$edge[madr,2], position=rho[madr] * t$edge.length[madr])
+    rt$tip.label = original_labels[match(rt$tip.label, t$tip.label)]
+    rooted_newick = ape::write.tree(rt)
+    depths = ape::node.depth.edgelength(rt)[seq_along(rt$tip.label)]
+    relative_depths = depths / max(depths)
+    ccv = 100 * stats::sd(relative_depths) / mean(relative_depths)
     return(list(rooted_newick, rt, ccv))
 }
 
@@ -40,16 +41,16 @@ get_rooted_newick = function(t, madr, rho) {
     if (!any(is.finite(bad))) {
         stop('MAD could not score any branch; check that the tree has positive pairwise distances.')
     }
-    jj = sort(bad, index.return=TRUE)
-    tf = bad == jj$x[1]
+    sorted = sort(bad)
+    tf = bad == sorted[1]
     tf[is.na(tf)] = FALSE
     nroots = sum(tf)
     if (nroots > 1) {
         warning("More than one possible root position. Multiple newick strings printed")
     }
     madr = which(tf)
-    rai = if (length(jj$x) >= 2L && is.finite(jj$x[2]) && jj$x[2] != 0) {
-        jj$x[1] / jj$x[2]
+    rai = if (length(sorted) >= 2L && is.finite(sorted[2]) && sorted[2] != 0) {
+        sorted[1] / sorted[2]
     } else {
         NA_real_
     }
@@ -68,21 +69,17 @@ get_rooted_newick = function(t, madr, rho) {
 
     if (is.null(output_mode) || output_mode == 'newick') {
         return(rooted_newick)
-    } else if (output_mode == 'stats') {
-        root_stats = data.frame(ambiguity_index=rai, clock_cv=ccv, ancestor_deviation=badr, n_roots=nroots)
-        return(list(rooted_newick, root_stats))
-    } else if (output_mode == 'full') {
-        root_stats = data.frame(ambiguity_index=rai, clock_cv=ccv, ancestor_deviation=badr, n_roots=nroots)
-        return(list(rooted_newick, root_stats, t, madr, bad, rt))
-    } else if (output_mode == 'custom') {
-        root_stats = data.frame(ambiguity_index=rai, clock_cv=ccv, ancestor_deviation=badr, n_roots=nroots)
-        return(list(rooted_newick, root_stats, t, madr, bad, rt, rho))
     }
-    return(rooted_newick)
+    root_stats = data.frame(ambiguity_index=rai, clock_cv=ccv, ancestor_deviation=badr, n_roots=nroots)
+    out = list(rooted_newick, root_stats)
+    if (output_mode == 'stats') return(out)
+    out = c(out, list(t, madr, bad, rt))
+    if (output_mode == 'custom') out = c(out, list(rho))
+    out
 }
 
 
-.calc_mad_branch_stats = function(br, t, dis, sdis, disbr, nodeids, otuids, npairs, notu, nbranch) {
+.calc_mad_branch_stats = function(br, t, dis, sdis, disbr, nodeids, otuids, npairs, nbranch) {
     dij = t$edge.length[br]
     if (dij == 0) {
         return(c(rho=NA_real_, bad=NA_real_))
@@ -95,12 +92,14 @@ get_rooted_newick = function(t, madr, rho) {
     if (!any(sp) || all(sp)) return(c(rho=NA_real_, bad=NA_real_))
     dbc = matrix(sdis[sp,!sp], nrow=sum(sp), ncol=sum(!sp))
     dbi = matrix(dis[otuids[sp],i], nrow=sum(sp), ncol=sum(!sp))
-    rho_br = sum((dbc - 2 * dbi) * dbc^-2) / (2 * dij * sum(dbc^-2))
+    # The common distance scale cancels in normalized inverse-square weights.
+    weights = (min(dbc) / dbc)^2
+    rho_br = sum((dbc / 2 - dbi) * (weights / sum(weights))) / dij
     rho_br = min(max(0, rho_br), 1)
 
     dab = dbi + (dij * rho_br)
     ndab = length(dab)
-    rbca[seq_len(ndab)] = as.vector(2 * dab / dbc - 1)
+    rbca[seq_len(ndab)] = as.vector(2 * (dab / dbc) - 1)
 
     bcsp = rbind(sp, !sp)
     ij = c(i, j)
@@ -122,7 +121,7 @@ get_rooted_newick = function(t, madr, rho) {
                     pan1 = pan[i2p[pan,p2]]
                     an = pan1[which.max(disbrw[pan1])]
                     counter = counter + 1
-                    rbca[counter] = 2 * disp1[an] / disp1[p2] - 1
+                    rbca[counter] = 2 * (disp1[an] / disp1[p2]) - 1
                 }
             }
         }
@@ -137,13 +136,6 @@ get_rooted_newick = function(t, madr, rho) {
 
 
 .prepare_mad_tree = function(unrooted_newick) {
-    if (!requireNamespace('ape', quietly = TRUE)) {
-        stop("'ape' package not found, please install it to run MAD")
-    }
-    if (!requireNamespace('phytools', quietly = TRUE)) {
-        stop("'phytools' package not found, please install it to run MAD")
-    }
-
     t = if (inherits(unrooted_newick, "phylo")) unrooted_newick else ape::read.tree(text=unrooted_newick)
     if (is.null(t) || !inherits(t, 'phylo')) {
         stop('unrooted_newick must be a valid Newick string or an object of class "phylo".')
@@ -158,7 +150,7 @@ get_rooted_newick = function(t, madr, rho) {
     if (length(t$edge.length) != nrow(t$edge) || any(is.na(t$edge.length))) {
         stop("Input tree contains missing branch lengths. MAD requires complete branch lengths.")
     }
-    if (any(!is.finite(t$edge.length))) {
+    if (!is.numeric(t$edge.length) || any(!is.finite(t$edge.length))) {
         stop('Input tree contains non-finite branch lengths. MAD requires finite branch lengths.')
     }
     has_negative = (t$edge.length < 0)
@@ -167,6 +159,7 @@ get_rooted_newick = function(t, madr, rho) {
         t$edge.length[has_negative] = 0
     }
     # Unrooting sums the two root edges, so normalize each input edge first.
+    if (length(t$tip.label) < 3L) stop('MAD requires at least three tips to represent the unrooted tree.')
     if (ape::is.rooted(t)) {
         t = ape::unroot(t)
         if (any(!is.finite(t$edge.length))) {
@@ -180,7 +173,7 @@ get_rooted_newick = function(t, madr, rho) {
 }
 
 
-.compute_mad_scores = function(t, ncpu=1, use_parallel=FALSE) {
+.compute_mad_scores = function(t, ncpu) {
     nbranch = nrow(t$edge)
     dis = ape::dist.nodes(t)
     tip_ids = seq_along(t$tip.label)
@@ -205,54 +198,37 @@ get_rooted_newick = function(t, madr, rho) {
     t2$edge.length = rep(1, nbranch)
     disbr = ape::dist.nodes(t2)
     nodeids = seq_len(nbranch + 1)
-    npairs = notu * (notu - 1) / 2
+    npairs = choose(notu, 2)
 
-    mad_branch_stat_fun = .calc_mad_branch_stats
+    # Socket workers may receive a source checkout without an installed namespace.
+    score_branch = .calc_mad_branch_stats
     calc_branch_stats = function(br) {
-        do.call(
-            what=mad_branch_stat_fun,
-            args=list(
-                br=br, t=t, dis=dis, sdis=sdis, disbr=disbr,
-                nodeids=nodeids, otuids=otuids, npairs=npairs,
-                notu=notu, nbranch=nbranch
-            )
-        )
+        score_branch(br, t, dis, sdis, disbr, nodeids, otuids, npairs, nbranch)
     }
-
-    num_parallel = .resolve_parallel_cores(
-        requested=ncpu,
-        max_tasks=nbranch,
-        auto_when_missing=FALSE
-    )
     branch_ids = seq_len(nbranch)
-    if (!use_parallel || num_parallel == 1 || nbranch == 1) {
+    if (ncpu == 1L) {
         result_list = lapply(branch_ids, calc_branch_stats)
+    } else if (.Platform$OS.type != "windows") {
+        result_list = parallel::mclapply(branch_ids, calc_branch_stats, mc.cores=ncpu)
     } else {
-        num_parallel = min(num_parallel, nbranch)
-        if (.Platform$OS.type != "windows") {
-            result_list = parallel::mclapply(
-                X=branch_ids, FUN=calc_branch_stats,
-                mc.cores=num_parallel
-            )
-        } else {
-            result_list = local({
-                cluster = parallel::makeCluster(num_parallel)
-                on.exit(parallel::stopCluster(cluster), add=TRUE)
-                parallel::parLapply(cluster, branch_ids, calc_branch_stats)
-            })
-        }
+        cluster = parallel::makeCluster(ncpu)
+        on.exit(parallel::stopCluster(cluster))
+        result_list = parallel::parLapply(cluster, branch_ids, calc_branch_stats)
     }
     results = do.call(rbind, result_list)
-    if (is.null(dim(results))) {
-        results = matrix(results, nrow=1)
-    }
     list(rho=results[,1], bad=results[,2])
 }
 
 
-.run_mad_with_tree = function(t, output_mode, ncpu, use_parallel) {
-    scores = .compute_mad_scores(t=t, ncpu=ncpu, use_parallel=use_parallel)
-    .format_mad_result(t=t, rho=scores[['rho']], bad=scores[['bad']], output_mode=output_mode)
+.run_mad = function(unrooted_newick, output_mode, ncpu) {
+    if (!is.null(output_mode)) {
+        output_mode = .normalize_single_string_arg(output_mode, 'output_mode', allow_empty=FALSE)
+        output_mode = match.arg(output_mode, c('newick', 'stats', 'full', 'custom'))
+    }
+    tree = .prepare_mad_tree(unrooted_newick)
+    cores = .resolve_parallel_cores(ncpu, nrow(tree$edge))
+    scores = .compute_mad_scores(tree, cores)
+    .format_mad_result(tree, scores$rho, scores$bad, output_mode)
 }
 
 
@@ -265,7 +241,7 @@ get_rooted_newick = function(t, madr, rho) {
 #' Only `custom` also returns root proportions for those edges. Clock CV uses
 #' all tips of each returned rooted tree.
 #'
-#' @param unrooted_newick A Newick string or `phylo` tree.
+#' @param unrooted_newick A Newick string or `phylo` tree with at least three tips.
 #' @param output_mode One of `"newick"`, `"stats"`, `"full"`, or `"custom"`.
 #'   If omitted or `NULL`, uses `"newick"`.
 #' @return With `"newick"`, a character vector of rooted Newick strings, one per
@@ -310,19 +286,7 @@ MAD <- function(unrooted_newick,output_mode){
             sep="\n"
         ))
     }
-    mode = if (missing(output_mode)) NULL else output_mode
-    if (!is.null(mode)) {
-        mode = .normalize_single_string_arg(
-            value=mode,
-            arg_name='output_mode',
-            allow_empty=FALSE
-        )
-        mode = match.arg(mode, c('newick', 'stats', 'full', 'custom'))
-    }
-    t <- .prepare_mad_tree(unrooted_newick)
-    return(.run_mad_with_tree(
-        t=t, output_mode=mode, ncpu=1, use_parallel=FALSE
-    ))
+    .run_mad(unrooted_newick, if (missing(output_mode)) NULL else output_mode, 1L)
 }
 
 
@@ -336,26 +300,5 @@ MAD <- function(unrooted_newick,output_mode){
 #' @seealso [MAD()]
 #' @export
 MAD_parallel = function(unrooted_newick, output_mode, ncpu=NULL) {
-    mode = if (missing(output_mode)) NULL else output_mode
-    if (!is.null(mode)) {
-        mode = .normalize_single_string_arg(
-            value=mode,
-            arg_name='output_mode',
-            allow_empty=FALSE
-        )
-        mode = match.arg(mode, c('newick', 'stats', 'full', 'custom'))
-    }
-
-    t = .prepare_mad_tree(unrooted_newick)
-    num_parallel = .resolve_parallel_cores(
-        requested=ncpu,
-        max_tasks=nrow(t$edge),
-        auto_when_missing=TRUE
-    )
-    if (is.null(ncpu) && nrow(t$edge) < 256L) {
-        num_parallel = 1L
-    }
-    return(.run_mad_with_tree(
-        t=t, output_mode=mode, ncpu=num_parallel, use_parallel=TRUE
-    ))
+    .run_mad(unrooted_newick, if (missing(output_mode)) NULL else output_mode, ncpu)
 }

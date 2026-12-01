@@ -43,10 +43,9 @@ For binary target roots, root split matching now counts descendant tips and
 target-side membership in one traversal of the search tree. Multifurcating
 target roots use a separate path comparing component tip sets at candidate
 nodes; the binary-root speedups above do not measure that path.
-Table conversion reuses descendants and preallocates columns;
-its historical clade-bit ordering still requires quadratic work for very large
-trees. The change removes repeated whole-edge scans, not every possible scaling
-limit. MAD no longer forces a full garbage collection on every serial call.
+The 0.1.11 conversion built a bit string per clade. The current implementation
+reproduces that ordering from each clade's highest-ranked tip, descendant count,
+and node number. It stores two integer summaries per node. MAD no longer forces a full garbage collection on every serial call.
 
 ## Reproduce or compare a change
 

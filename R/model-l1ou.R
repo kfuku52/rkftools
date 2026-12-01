@@ -1,7 +1,6 @@
 # Adapters for l1ou fit objects. No l1ou installation is needed to read a fit.
 
 .l1ou_regime_table = function(pcm_out) {
-    mode = 'l1ou'
     if (is.null(colnames(pcm_out$Y))) {
         cols = paste0('trait', seq_len(ncol(pcm_out$Y)))
     } else {
@@ -54,16 +53,7 @@
         )
     }
     tree = fill_node_labels(pcm_out[['tree']])
-    node_names = vapply(branch_index, function(ind) {
-        if (is.na(ind) || ind < 1 || ind > nrow(tree$edge)) {
-            return(NA_character_)
-        }
-        node_values = get_node_name_by_num(phy=tree, node_num=tree$edge[ind,2])
-        if (length(node_values) != 1) {
-            return(NA_character_)
-        }
-        as.character(node_values)
-    }, character(1))
+    node_names = get_node_name_by_num(tree, tree$edge[branch_index,2])
 
     if (expected_shift_count > 0) {
         shift_values = .as_l1ou_shift_matrix(
@@ -150,7 +140,6 @@
 }
 
 .l1ou_leaf_table = function(pcm_out) {
-    mode = 'l1ou'
     trait_cols = colnames(pcm_out$Y)
     if (is.null(trait_cols)) {
         trait_cols = paste0("trait", seq_len(ncol(pcm_out$Y)))
@@ -159,7 +148,7 @@
     column_names = c("regime", 'node_name', "param", trait_cols)
     leaf_table = data.frame(matrix(0,0,ncol(pcm_out$Y)+3))
     colnames(leaf_table) = column_names
-    leaf_regimes = get_leaf_regimes(pcm_out, mode)
+    leaf_regimes = get_leaf_regimes(pcm_out, 'l1ou')
     param2table = list(
         Y=pcm_out$Y,
         optima=pcm_out$optima,
@@ -217,20 +206,6 @@
 
 .as_l1ou_shift_matrix = function(values, param_name, expected_rows, expected_cols) {
     mat = as.matrix(values)
-    if (expected_rows == 0L) {
-        return(matrix(numeric(0), nrow=0, ncol=expected_cols))
-    }
-    if (is.null(dim(mat)) || length(dim(mat)) != 2L) {
-        stop(
-            'pcm_out$',
-            param_name,
-            ' must be a matrix/data.frame with ',
-            expected_rows,
-            ' row(s) and ',
-            expected_cols,
-            ' column(s) in get_regime_table(mode="l1ou").'
-        )
-    }
     if (nrow(mat) != expected_rows || ncol(mat) != expected_cols) {
         stop(
             'pcm_out$',
@@ -255,9 +230,6 @@
     vec = as.vector(values)
     if (!is.null(original_names) && length(original_names) == length(vec)) {
         names(vec) = original_names
-    }
-    if (expected_cols == 0L) {
-        return(numeric(0))
     }
     if (length(vec) == expected_cols) {
         return(vec)

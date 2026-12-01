@@ -3,30 +3,23 @@ name: R-CMD-check
 on:
   push:
     branches: [master, main]
-    paths:
+    paths: &check-paths
       - 'R/**'
+      - 'data/**'
       - 'tests/**'
       - 'man/**'
       - 'tools/**'
       - 'DESCRIPTION'
       - 'NAMESPACE'
       - 'NEWS.md'
+      - 'README.md'
+      - 'LICENSE'
       - 'Makefile'
       - '.Rbuildignore'
       - '.github/workflows/**'
   pull_request:
     branches: [master, main]
-    paths:
-      - 'R/**'
-      - 'tests/**'
-      - 'man/**'
-      - 'tools/**'
-      - 'DESCRIPTION'
-      - 'NAMESPACE'
-      - 'NEWS.md'
-      - 'Makefile'
-      - '.Rbuildignore'
-      - '.github/workflows/**'
+    paths: *check-paths
   workflow_dispatch:
     inputs:
       compatibility_only:

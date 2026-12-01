@@ -31,6 +31,29 @@
 }
 
 
+.align_tip_traits = function(tree, trait_table) {
+    .validate_numeric_trait_table(trait_table)
+    if (is.null(rownames(trait_table))) {
+        stop('trait_table must have row names that match tree tip labels.')
+    }
+    if (anyDuplicated(rownames(trait_table))) {
+        duplicated_rows = unique(rownames(trait_table)[duplicated(rownames(trait_table))])
+        stop(
+            'trait_table has duplicated row name(s): ',
+            paste(duplicated_rows, collapse=', ')
+        )
+    }
+    missing_tip_rows = setdiff(tree$tip.label, rownames(trait_table))
+    if (length(missing_tip_rows)) {
+        stop(
+            'trait_table is missing rows for tree tip label(s): ',
+            paste(missing_tip_rows, collapse=', ')
+        )
+    }
+    trait_table[tree$tip.label,,drop=FALSE]
+}
+
+
 #' Remove invariant trait columns
 #'
 #' @param trait_table A numeric matrix or data frame.

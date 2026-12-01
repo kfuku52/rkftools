@@ -53,3 +53,24 @@ test_that("custom column names cannot overwrite one another", {
     expect_error(phylo2table(tree, "parent", "dist"), "name_col")
     expect_error(table2phylo(phylo2table(tree), "label", "parent"), "dist_col")
 })
+
+test_that("numerical labels match explicit clade bits even on unary ties", {
+    tree <- ape::read.tree(text="((((z:1)U:2)W:1,a:4)m:1,(c:2,b:3,d:1)n:2)r;")
+    for (order in c("cladewise", "postorder")) {
+        phy <- ape::reorder.phylo(tree, order)
+        nodes <- c(get_root_num(phy), phy$edge[,2])
+        tips <- rev(sort(phy$tip.label))
+        bits <- vapply(nodes, function(node) {
+            paste(as.integer(tips %in% get_tip_labels(phy, node)), collapse="")
+        }, character(1))
+        expected <- integer(length(nodes))
+        expected[order(bits, nodes)] <- seq_along(nodes) - 1L
+        expect_identical(phylo2table(phy)$branch_id, expected)
+    }
+    table <- phylo2table(tree)
+    shuffled <- table[rev(seq_len(nrow(table))),]
+    rebuilt <- table2phylo(shuffled, "label", "dist")
+    expect_equal(ape::cophenetic.phylo(rebuilt)[tips,tips], ape::cophenetic.phylo(tree)[tips,tips])
+    ambiguous <- cbind(table, dist=table$dist+1)
+    expect_error(table2phylo(ambiguous, "label", "dist"), "column names must be unique")
+})

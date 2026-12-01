@@ -157,7 +157,7 @@ test_that("collapsed multifurcations use a phylogenetic root estimate", {
 
     expect_warning(
         collapsed <- collapse_clades(tree, traits, poly_node),
-        NA
+        'representative tip "A"'
     )
     expected_gls <- sum(c(1, 2, 8) / c(1, 2, 4)) / sum(1 / c(1, 2, 4))
     expect_equal(collapsed$trait[as.character(poly_node), "value"], expected_gls)
@@ -176,7 +176,7 @@ test_that("multifurcating GLS retains short and zero-length information", {
         )
         expect_warning(
             collapsed <- collapse_clades(tree, traits, poly_node),
-            NA
+            'representative tip "A"'
         )
         expected <- if (short_length == 0) {
             10

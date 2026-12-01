@@ -83,50 +83,37 @@ is_same_root = function(phy1, phy2) {
 #' @export
 get_phy2_root_in_phy1 = function(phy1, phy2, nslots=NULL, mode=c("node_num", "index")) {
     mode_name = match.arg(mode)
-    .validate_phylo_input(phy1, context='phy1', unique_tips=TRUE)
-    .validate_phylo_input(phy2, context='phy2', unique_tips=TRUE)
-    # nslots is retained for API compatibility. Both root-matching paths run
-    # serially without rerooting phy1 or creating a worker pool.
-    if (!is.null(nslots)) {
-        .resolve_parallel_cores(
-            requested=nslots,
-            max_tasks=nrow(phy1[['edge']]),
-            auto_when_missing=FALSE
-        )
-    }
+    index = .validate_phylo_input(phy1, context='phy1', unique_tips=TRUE)
+    reference_index = .validate_phylo_input(phy2, context='phy2', unique_tips=TRUE)
     if (! identical(sort(phy1$tip.label), sort(phy2$tip.label))) {
         stop('phy1 and phy2 have different sets of leaves.')
     }
 
-    phy2_root = get_root_num(phy2)
-    if (length(phy2_root) != 1L) {
-        stop('phy2 must have exactly one root node.')
-    }
-    phy2_root_children = get_children_num(phy2, phy2_root)
+    phy2_root = reference_index[['root']]
+    phy2_root_children = reference_index[['children']][[phy2_root]]
     if (length(phy2_root_children) < 2L) {
         stop('phy2 root must have at least two children.')
     }
 
     if (length(phy2_root_children) > 2L) {
-        phy2_tip_sets = .get_node_tip_sets(phy2)
+        phy2_tip_sets = .get_node_tip_sets(phy2, reference_index)
         target_partition = .get_node_component_signatures(
             phy2,
-            phy2_root,
+            phy2_root, phy2_root_children,
             include_complement=FALSE,
             tip_sets=phy2_tip_sets
         )
-        phy1_index = .build_phy_index(phy1, context='phy1')
-        phy1_tip_sets = .get_node_tip_sets(phy1)
+        phy1_tip_sets = .get_node_tip_sets(phy1, index)
         candidate_nodes = unique(c(
-            phy1_index[['root']],
+            index[['root']],
             phy1[['edge']][,1]
         ))
         matched_node = NA_integer_
         for (candidate_node in candidate_nodes) {
             candidate_partition = .get_node_component_signatures(
                 phy1,
-                candidate_node,
-                include_complement=(candidate_node != phy1_index[['root']]),
+                candidate_node, index[['children']][[candidate_node]],
+                include_complement=(candidate_node != index[['root']]),
                 tip_sets=phy1_tip_sets
             )
             if (identical(candidate_partition, target_partition)) {
@@ -140,13 +127,12 @@ get_phy2_root_in_phy1 = function(phy1, phy2, nslots=NULL, mode=c("node_num", "in
         if (mode_name == 'node_num') {
             return(matched_node)
         }
-        if (matched_node == phy1_index[['root']]) {
+        if (matched_node == index[['root']]) {
             return(NA_integer_)
         }
-        return(which(phy1[['edge']][,2] == matched_node)[[1]])
+        return(index[['edge_index']][[matched_node]])
     }
 
-    reference_index = .build_phy_index(phy2, context='phy2')
     in_reference = logical(reference_index[['max_node']])
     in_reference[phy2_root_children[[1L]]] = TRUE
     for (node in reference_index[['preorder']]) {
@@ -155,7 +141,6 @@ get_phy2_root_in_phy1 = function(phy1, phy2, nslots=NULL, mode=c("node_num", "in
         }
     }
     reference_tips = phy2[['tip.label']][in_reference[seq_along(phy2[['tip.label']])]]
-    index = .build_phy_index(phy1, context='phy1')
     total = integer(index[['max_node']])
     matches = integer(index[['max_node']])
     total[seq_len(index[['num_tip']])] = 1L
