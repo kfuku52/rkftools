@@ -49,10 +49,10 @@ Use the matching skill in `.agents/skills/` for the work in scope.
 
 # Working on rkftools
 
-- Start with [README](README.md) and [development](docs/development.md).
-  The latter owns setup, test selection, and delivery commands. Read
+- Use [development](docs/development.md) for setup, test selection and delivery,
+  and [README](README.md) for public usage. Consult
   [usage contracts](docs/usage.md#transformation-contracts) before changing
-  scientific behavior or output structure; consult [test audit](docs/test-audit.md)
+  scientific behavior or output structure. See [test audit](docs/test-audit.md)
   before removing or consolidating regression cases.
 - This is an R package, not a standalone CLI. Start shared tree changes at
   `R/tree-index.R`, conversions at `R/tree-table.R`, and model adapters at
@@ -79,6 +79,3 @@ Use the matching skill in `.agents/skills/` for the work in scope.
   generated `man/*.Rd` or `NAMESPACE`: use `make document` when needed.
   Regenerate figures or `tests/testthat/fixtures/phyloem-fit.rds` only for an
   intentional corresponding change, then review them.
-- Finish with the intended diff, checks and skips, environment limitations,
-  and (when requested) pushed commit/version. Preserve unrelated files and
-  distinguish commands actually run from static review or unavailable checks.
