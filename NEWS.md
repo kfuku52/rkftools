@@ -1,3 +1,7 @@
+# rkftools 0.1.23
+
+- Add a square project logo for software listings.
+
 # rkftools 0.1.22
 
 - Restore regime labels from legacy placeholder matrices. Use
